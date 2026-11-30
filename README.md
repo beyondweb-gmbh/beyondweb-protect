@@ -1,6 +1,6 @@
 # Beyondweb Protect
 
-WordPress-Plugin für Websites, die Beyondweb technisch betreut. Sechs Module:
+WordPress-Plugin für Websites, die Beyondweb technisch betreut. Acht Module:
 
 | Modul | Was es macht |
 |---|---|
@@ -8,33 +8,79 @@ WordPress-Plugin für Websites, die Beyondweb technisch betreut. Sechs Module:
 | `path` | Schützt den eigenen Login-Pfad von ASE Pro («Change Login URL») vor dem Auslesen |
 | `mail` | Schlichte Mails ohne Farben und Bilder für Anmeldecode (2FA von ASE Pro), Passwort zurücksetzen, neues Konto, Passwort geändert und E-Mail-Adresse geändert |
 | `uploads` | Grössenlimit für Uploads in die Mediathek: Bilder 2 MB, alle anderen Dateien 10 MB, mit verständlicher Fehlermeldung |
-| `rest` | Benutzerliste der REST-Schnittstelle nur für angemeldete Benutzer |
+| `rest` | Benutzerliste der REST-Schnittstelle nur für angemeldete Team-Konten. Jedes angemeldete Konto erreicht weiterhin sein eigenes |
 | `twofa` | Schaltet den Anmeldecode per E-Mail (2FA von ASE Pro) schon bei der ersten Anmeldung ein, statt erst beim Öffnen des Profils |
+| `access` | Team-Konten melden sich nur über die Login-Seite an. Über Anmeldeformulare der Website (WooCommerce «Mein Konto», Login-Fenster des Themes, Login-Widgets) kommen sie nicht hinein. Kundenkonten sind nicht betroffen |
+| `password` | Frist für Team-Konten, deren Passwort die Passwortregeln von ASE Pro nicht erfüllt: Hinweis im Backend, nach 90 Tagen ist ein neues Passwort Pflicht |
 
 Das Plugin hat keine Einstellungsseite, keine eigenen REST- oder AJAX-Endpunkte und baut keine Verbindungen nach aussen auf. Es verschickt selbst keine Mails, sondern ersetzt nur Betreff und Inhalt der Mails, die ASE Pro und WordPress ohnehin versenden. Die Sicherheitseinstellungen selbst bleiben in ASE Pro.
 
 ## Installation und Update (WP-CLI, z. B. über Kinsta)
 
 ```
-wp plugin install https://github.com/beyondweb-gmbh/beyondweb-protect/releases/download/v1.0.7/beyondweb-protect-1.0.7.zip --activate --force
+wp plugin install https://github.com/beyondweb-gmbh/beyondweb-protect/releases/download/v1.0.8/beyondweb-protect-1.0.8.zip --activate --force
 ```
 
 Derselbe Befehl aktualisiert eine bestehende Installation. Zurück auf eine ältere Version: denselben Befehl mit der älteren Versionsnummer.
 
 Kinsta erlaubt in WP-CLI-Befehlen nur Buchstaben, Zahlen, Leerzeichen, einfache Anführungszeichen und `_ - . / : =`. Release-Links erfüllen das, Links mit `?`, `&` oder `%` nicht.
 
+## Team-Konten und Kundenkonten
+
+Mehrere Module unterscheiden zwischen Team-Konten und allen anderen Konten. Ein Team-Konto ist jedes Konto, das Inhalte bearbeiten oder die Website bzw. den Shop verwalten darf. Es hat mindestens eines dieser Rechte:
+
+- Inhalte und Einstellungen: `edit_posts`, `edit_pages`, `manage_options`, `edit_theme_options`
+- Benutzer: `list_users`, `edit_users`, `create_users`, `promote_users`
+- Shop: `manage_woocommerce`, `view_admin_dashboard`, `edit_shop_orders`, `edit_products`, `view_woocommerce_reports`
+
+Das sind von Haus aus Administrator, Redakteur, Autor, Mitarbeiter und Shop-Manager. Massgebend sind die Rechte, nicht der Name der Rolle: Eigene Rollen werden so richtig eingeordnet, zum Beispiel eine Rolle, die nur Bestellungen bearbeitet. Abonnenten, Shop-Kunden und Mitglieder sind Kundenkonten. Das Recht, Dateien hochzuladen, zählt bewusst nicht: Manche Plugins geben es auch Kunden.
+
+Vor dem Einschalten auf einer Website mit eigenen Rollen die Rollen prüfen (`wp role list`). Rollen von Marktplatz- und Kurs-Plugins (Händler, Kursleiter) haben oft das Recht `edit_posts` oder `edit_products` und gelten damit als Team-Konten. Melden sich diese Konten über ein Formular der Website an, müssen sie über den Filter ausgenommen werden, sonst kommen sie nicht mehr hinein.
+
+Die Regel baut auf derjenigen auf, mit der WooCommerce den Zugang zum Backend entscheidet. Für Sonderfälle lässt sich die Einordnung über den Filter `bw_protect_is_team` ändern (Ergebnis, Konto).
+
+## Anmeldung nur über die Login-Seite
+
+Websites mit Kundenkonten haben neben der Login-Seite von WordPress weitere Anmeldeformulare: «Mein Konto» und die Kasse von WooCommerce, Login-Fenster des Themes, Login-Widgets von Page-Buildern, Mitgliederbereiche. Diese Formulare melden direkt an. Login-Pfad, Anmeldecode per E-Mail und das Design der Login-Seite kommen dabei nicht zum Zug.
+
+Mit dem Modul `access` kommt ein Team-Konto über solche Formulare nicht mehr hinein. Die Anmeldung scheitert dort genau wie bei einem falschen Passwort, mit derselben Meldung und ohne Hinweis darauf, dass das Passwort gestimmt hätte. Der Weg für Team-Konten ist die Login-Seite (bei aktivem Login-Pfad von ASE Pro also dieser Pfad), dort mit Anmeldecode. Kundenkonten melden sich wie bisher über die Formulare der Website an.
+
+Das Modul setzt bei der Passwortprüfung von WordPress an, nicht bei einem bestimmten Formular. Es wirkt deshalb bei jedem Formular, das ein Passwort über WordPress prüft, gleich unter welcher Adresse und von welchem Plugin oder Theme.
+
+Unberührt bleiben:
+
+- die Login-Seite selbst und das Anmeldefenster bei abgelaufener Sitzung
+- Application Passwords (REST, XML-RPC, Apps)
+- das eigene, bereits angemeldete Konto, z. B. «aktuelles Passwort» beim Ändern der Kontodetails in WooCommerce
+- WP-CLI
+- Anmeldungen ohne Passwortprüfung, z. B. Einmal-Links des Hosters
+
+Was sich für Team-Konten ändert:
+
+- Wer mit einem Team-Konto auch im Shop einkauft, meldet sich zuerst über die Login-Seite an und ist danach auch im Shop angemeldet.
+- XML-RPC, REST und andere Schnittstellen nehmen das echte Passwort eines Team-Kontos nicht mehr an, nur noch ein Application Password. Das betrifft auch Plugins, die sich mit Benutzername und Passwort anmelden (JWT-Anmeldung, Basic Auth) und die WordPress-App über XML-RPC. Jetpack meldet sich nicht mit Passwörtern an.
+- Abgelehnte Versuche zählen wie falsche Passwörter. Das Login-Limit von ASE Pro sperrt nach zu vielen davon die IP-Adresse.
+
+Grenzen:
+
+- Anmeldewege, die kein Passwort über WordPress prüfen (Social Login, Magic Link, Anmeldung über LDAP oder SSO), deckt das Modul nicht ab. Solche Plugins gehören nicht zum Standard.
+- Application Passwords gelten ohne Login-Pfad und Anmeldecode. Das ist ihr Zweck.
+- Prüft ein Plugin ein Passwort ohne Angabe des Kontos, sucht das Modul das Konto über den gespeicherten Hash. Das ist eine zusätzliche Abfrage der Benutzertabelle, nur nach einer erfolgreichen Prüfung. Sie fällt auch bei Application Passwords an, die vor WordPress 6.8 angelegt wurden. Auf Websites mit sehr vielen Konten und einer Schnittstelle, die häufig abfragt, solche Application Passwords neu anlegen.
+- In einem Netzwerk (Multisite) zählen die Rechte auf der Website, auf der die Anmeldung läuft. Wer nur auf einer anderen Website des Netzwerks zum Team gehört, gilt hier als Kundenkonto.
+- Tritt im Modul ein Fehler auf, gilt das Ergebnis von WordPress und der Fehler steht im Log. Umgekehrt würde ein Fehler alle Konten aussperren, auch Kunden.
+
 ## Login-Pfad
 
 ASE Pro verlegt die Login-Seite auf einen eigenen Pfad. Einige Adressen von WordPress bleiben aber ohne diesen Pfad erreichbar und geben einen Link zur Login-Seite aus oder leiten auf sie weiter. Das Modul `path` schliesst diese Lücke:
 
-- Die echte Login-Adresse bekommt auf `wp-login.php` nur zu sehen, wer den Pfad nachweislich schon kennt: Er steht in der aufgerufenen Adresse oder in der Herkunft der Anfrage, die Person hat die Login-Seite in den letzten 24 Stunden geöffnet (Cookie `bw_protect_lp`, technisch notwendig, enthält weder den Pfad noch Personendaten), sie hat einen gültigen Link zum Setzen des Passworts geöffnet, oder sie ist angemeldet. Alle anderen bekommen statt der Login-Adresse die Startseite.
+- Die echte Login-Adresse bekommt auf `wp-login.php` nur zu sehen, wer den Pfad nachweislich schon kennt: Er steht in der aufgerufenen Adresse oder in der Herkunft der Anfrage, die Person hat die Login-Seite in den letzten 24 Stunden geöffnet (Cookie `bw_protect_lp`, technisch notwendig, enthält weder den Pfad noch Personendaten), sie hat einen gültigen Link zum Setzen des Passworts für ein Team-Konto geöffnet, oder sie ist mit einem Team-Konto angemeldet. Alle anderen bekommen statt der Login-Adresse die Startseite. Ein Kundenkonto genügt nicht, weder angemeldet noch mit einem Link zum Setzen des Passworts: Auf Websites mit offener Registrierung kann sich jeder eines anlegen. Für ein angemeldetes Kundenkonto gilt der Schutz auf der ganzen Website, auch im Backend und bei Weiterleitungen wie `/login`. Das Anmeldefenster bei abgelaufener Sitzung entfällt im Backend für diese Konten. Über XML-RPC gibt die Website den Pfad nie aus.
 - Dasselbe gilt für Weiterleitungen von `wp-admin` und `wp-login.php` auf die Login-Seite. Öffentliche Seiten bleiben unberührt: Schickt eine Website ihre Besucher dort absichtlich zur Anmeldung (Mitgliederbereich, Login-Zwang), funktioniert das weiter und zeigt den Pfad wie bisher.
 - Links von der Login-Seite zur Website («Zurück zur Website», Datenschutzerklärung) senden keine Herkunftsangabe. Das Logo führt nicht mehr zur Startseite. So landet der Pfad nicht in Statistik-Skripten der Website.
-- Ungewöhnliche Aufrufe von `wp-login.php` (Adresszusatz der REST-Schnittstelle, Anhänge hinter dem Dateinamen) gehen für nicht angemeldete Besucher auf die Fehlerseite von ASE Pro. Solche Anfragen kommen im normalen Betrieb nicht vor.
+- Ungewöhnliche Aufrufe von `wp-login.php` (Adresszusatz der REST-Schnittstelle, Anhänge hinter dem Dateinamen) gehen auf die Fehlerseite von ASE Pro, ausser für angemeldete Team-Konten. Solche Anfragen kommen im normalen Betrieb nicht vor.
 
 Abgesehen davon blockiert das Modul keine Anfrage und ändert nichts an der Anmeldung selbst. Ohne aktiven Login-Pfad in ASE Pro tut es nichts. Der Pfad steht nur in den ASE-Einstellungen der Website, nie in diesem Repository.
 
-Grenzen: Wer ein Konto hat, kennt den Pfad oder kann ihn erfahren. Gibt das Theme auf öffentlichen Seiten selbst einen Login-Link aus, steht der Pfad dort weiterhin. Der Pfad darf kein Wort sein, das WordPress selbst als Adresszusatz verwendet (z. B. `action`, `key`). Der Pfad ersetzt weder 2FA noch Login-Limit.
+Grenzen: Wer ein Team-Konto hat, kennt den Pfad oder kann ihn erfahren. Gibt das Theme auf öffentlichen Seiten selbst einen Login-Link aus, steht der Pfad dort weiterhin. Der Pfad darf kein Wort sein, das WordPress selbst als Adresszusatz verwendet (z. B. `action`, `key`). Der Pfad ersetzt weder 2FA noch Login-Limit.
 
 ## Anmeldecode (2FA)
 
@@ -56,6 +102,22 @@ Vor dem Update auf 1.0.7 und vor dem Einschalten der 2FA beachten:
 Notausgang per WP-CLI, schaltet die 2FA von ASE Pro für die ganze Website aus: `wp option patch update admin_site_enhancements two_factor_authentication false --format=json`. Ein einzelnes Konto lässt sich bei aktivem Modul nicht über die Benutzer-Meta befreien, die nächste Anmeldung schaltet den Code wieder ein. Dauerhaft hilft nur, die Rolle in ASE Pro aus der Pflicht zu nehmen. Modul abschalten und Meta löschen hilft nur, bis das Profil des Kontos im Backend geöffnet wird: Dann schaltet ASE Pro den Code selbst wieder ein.
 
 Die 2FA muss von ASE Pro kommen. Der Betrieb neben dem eigenständigen Plugin «Two Factor» ist nicht geprüft.
+
+Auf Websites mit weiteren Anmeldeformularen (Shop, Mitgliederbereich) sorgt das Modul `access` dafür, dass Team-Konten nur über die Login-Seite hineinkommen und der Code damit immer verlangt wird. In ASE Pro muss die Pflicht für alle Rollen mit Team-Konten angehakt sein, auf Shops also auch für den Shop-Manager.
+
+## Passwort-Frist
+
+Die Passwortregeln von ASE Pro («Password Policy») gelten nur, wenn jemand ein neues Passwort setzt. Bestehende Passwörter bleiben unbegrenzt gültig, auch wenn sie die Regeln nicht erfüllen. Das Modul `password` setzt dafür eine Frist. Es gilt nur für Team-Konten:
+
+- Nach einer erfolgreichen Anmeldung auf der Login-Seite prüft das Modul das eingegebene Passwort gegen die Regeln von ASE Pro. Nur in diesem Moment liegt es im Klartext vor. Gespeichert wird einzig ein Vermerk am Konto, nie das Passwort. Der Vermerk steht in der Datenbank (`bw_protect_password_weak`) und ist nach aussen nicht sichtbar.
+- Bis zum Stichtag zeigt das Backend einen Hinweis mit dem Datum und einem Link aufs Profil.
+- Nach dem Stichtag führt jede Seite im Backend aufs eigene Profil, bis ein neues Passwort gesetzt ist. Die Anmeldung selbst bleibt unverändert, niemand wird ausgesperrt. Die Website und laufendes Speichern bleiben erreichbar.
+- Sobald ein neues Passwort gesetzt ist, das die Regeln erfüllt, verschwindet der Vermerk. Im Profil prüft das ASE Pro beim Speichern. In den Formularen von WooCommerce («Mein Konto» > Kontodetails, «Passwort vergessen») greift die Prüfung von ASE Pro nicht, dort prüft das Modul selbst, nur für Team-Konten.
+- Setzt jemand ein Passwort auf einem Weg ohne Prüfung (WP-CLI, eigener Code), bewertet das Modul es gleich oder bei der nächsten Anmeldung auf der Login-Seite.
+
+Die Frist gilt pro Website. Sie beginnt mit dem ersten Aufruf der Login-Seite oder des Backends, nachdem das Modul läuft und die Passwortregeln in ASE Pro aktiv sind, und dauert 90 Tage. Ein Konto, das sich erst nach dem Stichtag zum ersten Mal anmeldet, wird direkt aufs Profil geführt.
+
+Das Modul bewertet nichts selbst: Ob ein Passwort genügt, entscheidet ASE Pro. Sind die Passwortregeln dort aus, bleibt das Modul wirkungslos. Kundenkonten sind nie betroffen. Anmeldungen ausserhalb der Login-Seite werden nicht bewertet.
 
 ## Sprache
 
@@ -81,8 +143,12 @@ Im Upload-Feld der Mediathek steht anstelle der technischen Obergrenze des Serve
 | `wp option update bw_protect_lang_switcher off` | Sprachwahl aus (`auto` = nur bei mehreren Sprachen, `on` = immer, auch auf einsprachigen Websites) |
 | `wp option update bw_protect_upload_max_image 5` | Limit für Bilder in MB (Standard 2, `0` = kein Limit) |
 | `wp option update bw_protect_upload_max_file 50` | Limit für alle anderen Dateien in MB (Standard 10, `0` = kein Limit) |
-| `wp option update bw_protect_disabled_modules twofa` | Ein Modul auf dieser Site abschalten (`login`, `path`, `mail`, `uploads`, `rest`, `twofa`). Ersetzt eine vorhandene Liste. Alle wieder einschalten: `wp option delete bw_protect_disabled_modules` |
-| `wp option update bw_protect_disabled_modules '["uploads","twofa"]' --format=json` | Mehrere Module abschalten. Wegen der Zeichen `[ " ,` nicht über WP-CLI bei Kinsta, dort per SSH |
+| `wp option update bw_protect_password_days 30` | Frist des Moduls `password` in Tagen (Standard 90, `0` = sofort) |
+| `wp option delete bw_protect_password_start` | Frist des Moduls `password` neu starten |
+| `wp user meta delete 12 bw_protect_password_weak` | Vermerk «Passwort erfüllt die Regeln nicht» eines Kontos löschen (hier Konto 12). Die nächste Anmeldung bewertet neu |
+| `wp option update bw_protect_disabled_modules twofa` | Ein Modul auf dieser Site abschalten (`login`, `path`, `mail`, `uploads`, `rest`, `twofa`, `access`, `password`). Ersetzt eine vorhandene Liste. Alle wieder einschalten: `wp option delete bw_protect_disabled_modules` |
+| `wp option update bw_protect_disabled_modules 'access password'` | Mehrere Module abschalten, als einfache Liste mit Leerzeichen. Funktioniert auch über WP-CLI bei Kinsta |
+| `wp option update bw_protect_disabled_modules '["uploads","twofa"]' --format=json` | Dasselbe als JSON-Liste. Wegen der Zeichen `[ " ,` nicht über WP-CLI bei Kinsta |
 | `wp plugin deactivate beyondweb-protect` | Alles aus, Login sieht wieder aus wie WordPress-Standard |
 
 Die Funktionen des Plugins lassen sich aus anderem Code nicht einzeln per `remove_filter` oder `remove_action` aushängen. Abschalten geht nur modulweise über `bw_protect_disabled_modules`.
@@ -90,6 +156,6 @@ Die Funktionen des Plugins lassen sich aus anderem Code nicht einzeln per `remov
 ## Neue Version veröffentlichen
 
 1. Version an zwei Stellen in `beyondweb-protect/beyondweb-protect.php` erhöhen, `CHANGELOG.md` ergänzen.
-2. Auf GitHub: Actions, links «Release» wählen, «Run workflow», Version eingeben (z. B. `1.0.7`).
+2. Auf GitHub: Actions, links «Release» wählen, «Run workflow», Version eingeben (z. B. `1.0.8`).
 3. Die Action prüft Version und PHP-Syntax, baut die ZIP und legt das Release `v<version>` mit SHA-256-Prüfsumme an.
 4. Zuerst auf einer Site installieren und die Anmeldung testen, danach gestaffelt ausrollen.

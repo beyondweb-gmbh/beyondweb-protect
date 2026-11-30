@@ -71,10 +71,15 @@ function bw_protect_mail_html( array $rows, $lang ) {
 	$html .= '<div style="margin:0;padding:24px 20px;background:#ffffff;">';
 	$html .= '<div style="max-width:460px;margin:0;' . $font . 'font-size:16px;line-height:1.5;color:#111111;">';
 	$html .= implode( '', $rows );
-	$html .= '<p style="margin:0;padding-top:14px;border-top:1px solid #dddddd;font-size:13px;line-height:1.5;color:#666666;">';
-	$host  = bw_protect_mail_site_host();
-	$html .= ( '' !== $host ? esc_html( sprintf( $t['mail_auto'], $host ) ) . '<br>' : '' ) . esc_html( $t['footer'] );
-	$html .= '</p></div></div></body></html>';
+	// Fusszeile: nur der Absender. Der Hinweis auf die technische Betreuung steht bewusst
+	// nicht in den Mails, er gehoert auf die Login-Seite.
+	$host = bw_protect_mail_site_host();
+	if ( '' !== $host ) {
+		$html .= '<p style="margin:0;padding-top:14px;border-top:1px solid #dddddd;font-size:13px;line-height:1.5;color:#666666;">';
+		$html .= esc_html( sprintf( $t['mail_auto'], $host ) );
+		$html .= '</p>';
+	}
+	$html .= '</div></div></body></html>';
 
 	return $html;
 }

@@ -13,12 +13,19 @@
  *    nachweislich schon kennen. Alle anderen bekommen die Startseite.
  * 2. Weiterleitungen von wp-admin und wp-login.php auf die Login-Seite gehen fuer
  *    alle anderen ebenfalls auf die Startseite.
+ *    Beides gilt fuer ein angemeldetes Kundenkonto auf der ganzen Website (ASE Pro behandelt
+ *    jedes angemeldete Konto als eingeweiht) und immer ueber XML-RPC.
  * 3. Links von der Login-Seite zur Website senden keine Herkunftsangabe (Referer),
  *    damit der Pfad nicht bei Statistik-Skripten der Website landet.
  *
  * 4. Ungewoehnliche Aufrufe von wp-login.php (REST-Zusatz in der Adresse, Anhaenge
- *    hinter dem Dateinamen) gehen fuer nicht angemeldete Besucher auf die Fehlerseite
- *    von ASE Pro. Das ist die einzige Stelle, an der das Modul eine Anfrage abweist.
+ *    hinter dem Dateinamen) gehen auf die Fehlerseite von ASE Pro, ausser fuer angemeldete
+ *    Team-Konten. Das ist die einzige Stelle, an der das Modul eine Anfrage abweist.
+ *
+ * «Kennt den Pfad» heisst: angemeldetes Team-Konto (siehe bw_protect_is_team()), Aufruf oder
+ * Herkunft mit dem Pfad, gueltiges Cookie der Login-Seite oder gueltiger Link zum Setzen des
+ * Passworts fuer ein Team-Konto. Ein Kundenkonto genuegt nicht, weder angemeldet noch mit
+ * einem Link zum Setzen des Passworts.
  *
  * Ohne aktiven Login-Pfad in ASE Pro tut das Modul nichts.
  * Der Login-Pfad selbst steht nur in den ASE-Einstellungen der Website, nie im Plugin.
@@ -79,8 +86,9 @@ function bw_protect_path_cookie_valid() {
 }
 
 /**
- * Hat dieser Besucher einen gueltigen Link zum Setzen des Passworts geoeffnet?
- * WordPress legt den Schluessel dafuer in einem Cookie ab.
+ * Hat dieser Besucher einen gueltigen Link zum Setzen des Passworts fuer ein Team-Konto geoeffnet?
+ * WordPress legt den Schluessel dafuer in einem Cookie ab. Ein Kundenkonto zaehlt nicht: Den Link
+ * kann sich jedes Konto selbst zuschicken lassen.
  */
 function bw_protect_path_has_reset_key() {
 	static $result = null;
@@ -93,7 +101,8 @@ function bw_protect_path_has_reset_key() {
 		return $result;
 	}
 	list( $login, $key ) = explode( ':', wp_unslash( $_COOKIE[ $name ] ), 2 ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- wird nur an die Pruefung von WordPress uebergeben.
-	$result              = check_password_reset_key( $key, $login ) instanceof WP_User;
+	$user                = check_password_reset_key( $key, $login );
+	$result              = $user instanceof WP_User && bw_protect_is_team( $user );
 	return $result;
 }
 
@@ -101,7 +110,9 @@ function bw_protect_path_has_reset_key() {
  * Kennt der Besucher den Login-Pfad bereits? Dann darf er ihn sehen.
  */
 function bw_protect_path_known() {
-	if ( ! empty( $GLOBALS['bw_protect_path_proven'] ) || is_user_logged_in() ) {
+	// Angemeldet zaehlt nur ein Team-Konto. Ein Kundenkonto kann sich auf vielen Websites
+	// jeder selbst anlegen, es belegt nicht, dass jemand den Pfad kennen darf.
+	if ( ! empty( $GLOBALS['bw_protect_path_proven'] ) || bw_protect_is_team() ) {
 		return true;
 	}
 
@@ -120,6 +131,18 @@ function bw_protect_path_known() {
 	}
 
 	return bw_protect_path_cookie_valid() || bw_protect_path_has_reset_key();
+}
+
+/**
+ * Gilt der Schutz in dieser Anfrage ueberall, nicht nur auf wp-login.php und in wp-admin?
+ * Ja fuer ein angemeldetes Konto, das nicht zum Team gehoert, und fuer XML-RPC (dort steht das
+ * Konto erst fest, nachdem WordPress die Adresse schon in seine Antwort gelegt hat).
+ */
+function bw_protect_path_strict() {
+	if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
+		return true;
+	}
+	return function_exists( 'is_user_logged_in' ) && is_user_logged_in() && ! bw_protect_is_team();
 }
 
 /**
@@ -202,12 +225,12 @@ function bw_protect_path_plain_login_request() {
 }
 
 /**
- * Eine nicht angemeldete, ungewoehnliche Anfrage an wp-login.php bekommt, was ASE Pro
+ * Eine ungewoehnliche Anfrage an wp-login.php ohne angemeldetes Team-Konto bekommt, was ASE Pro
  * fuer wp-login.php ohne Login-Pfad vorsieht: die Weiterleitung auf seine Fehlerseite.
  */
 function bw_protect_path_block_rest_marker() {
 	$slug = bw_protect_path_slug();
-	if ( '' === $slug || is_user_logged_in() || bw_protect_path_plain_login_request() ) {
+	if ( '' === $slug || bw_protect_is_team() || bw_protect_path_plain_login_request() ) {
 		return;
 	}
 	$options = get_option( 'admin_site_enhancements', array() );
@@ -232,9 +255,9 @@ function bw_protect_path_login_init() {
 		return;
 	}
 
-	// Wer zu Beginn angemeldet ist, bleibt fuer diese Anfrage berechtigt,
+	// Wer zu Beginn als Team-Konto angemeldet ist, bleibt fuer diese Anfrage berechtigt,
 	// auch nach dem Abmelden (Weiterleitung zur Login-Seite).
-	if ( is_user_logged_in() ) {
+	if ( bw_protect_is_team() ) {
 		$GLOBALS['bw_protect_path_proven'] = true;
 		return;
 	}
@@ -259,23 +282,25 @@ function bw_protect_path_login_init() {
 }
 
 // Nach dem Setzen eines neuen Passworts ist der Schluessel verbraucht: Nachweis merken,
-// damit der Link «Anmelden» auf der Bestaetigungsseite stimmt.
+// damit der Link «Anmelden» auf der Bestaetigungsseite stimmt. Nur fuer Team-Konten.
 add_action(
 	'after_password_reset',
 	bw_protect_guard(
-		function () {
-			$GLOBALS['bw_protect_path_proven'] = true;
+		function ( $user = null ) {
+			if ( $user instanceof WP_User && bw_protect_is_team( $user ) ) {
+				$GLOBALS['bw_protect_path_proven'] = true;
+			}
 		}
 	)
 );
 
-// Wer sich abmeldet, war angemeldet und darf zur Login-Seite zurueck, auch wenn das
-// Abmelden nicht ueber wp-login.php laeuft. Eine anonyme Abmelde-Anfrage zaehlt nicht.
+// Ein Team-Konto, das sich abmeldet, darf zur Login-Seite zurueck, auch wenn das Abmelden
+// nicht ueber wp-login.php laeuft. Eine anonyme Abmelde-Anfrage und ein Kundenkonto zaehlen nicht.
 add_action(
 	'wp_logout',
 	bw_protect_guard(
 		function ( $user_id = 0 ) {
-			if ( (int) $user_id > 0 ) {
+			if ( (int) $user_id > 0 && bw_protect_is_team( (int) $user_id ) ) {
 				$GLOBALS['bw_protect_path_proven'] = true;
 			}
 		}
@@ -289,37 +314,61 @@ add_filter( 'register_url', bw_protect_guard( 'bw_protect_path_hide' ), 9999 );
 
 /**
  * Adresse mit Login-Pfad durch die Startseite ersetzen, wenn der Besucher
- * den Pfad nicht kennt. Gilt nur fuer Seiten von wp-login.php.
+ * den Pfad nicht kennt. Gilt auf Seiten von wp-login.php, fuer angemeldete Kundenkonten
+ * ueberall und immer ueber XML-RPC.
  */
 function bw_protect_path_hide( $url ) {
-	if ( ! is_string( $url ) || '' === bw_protect_path_slug() || ! bw_protect_path_on_login_page() ) {
+	if ( ! is_string( $url ) || '' === bw_protect_path_slug() || ! bw_protect_path_in_url( $url ) ) {
 		return $url;
 	}
-	if ( ! bw_protect_path_in_url( $url ) || bw_protect_path_known() ) {
+	// XML-RPC gibt die Adresse in seinen Optionen aus. Dort braucht sie niemand.
+	if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
+		return home_url( '/' );
+	}
+	if ( ! bw_protect_path_on_login_page() && ! bw_protect_path_strict() ) {
 		return $url;
 	}
-	return home_url( '/' );
+	return bw_protect_path_known() ? $url : home_url( '/' );
 }
+
+// Das Anmeldefenster bei abgelaufener Sitzung laedt die Login-Seite im Backend nach. Ein Konto,
+// das den Pfad nicht sehen darf, bekaeme dort die Startseite: Das Fenster entfaellt fuer diese
+// Konten. Nach Ablauf der Sitzung melden sie sich wie gewohnt neu an.
+add_filter(
+	'wp_auth_check_load',
+	bw_protect_guard(
+		function ( $show ) {
+			if ( '' !== bw_protect_path_slug() && is_user_logged_in() && ! bw_protect_is_team() ) {
+				return false;
+			}
+			return $show;
+		}
+	),
+	20
+);
 
 /* -------------------------------------------------------------------------
  * 2. Weiterleitungen auf die Login-Seite nur fuer Besucher, die sie kennen
  * ---------------------------------------------------------------------- */
 
 // Leitet WordPress einen Besucher ohne Kenntnis des Pfads auf die Login-Seite weiter,
-// steht die Zieladresse im Antwortkopf. Der Schutz gilt nur fuer Anfragen an wp-admin
-// und wp-login.php. Oeffentliche Seiten bleiben unberuehrt: Schickt eine Website ihre
-// Besucher dort absichtlich zur Anmeldung (Mitgliederbereich, Login-Zwang), muss das
-// weiter funktionieren.
+// steht die Zieladresse im Antwortkopf. Der Schutz gilt fuer Anfragen an wp-admin und
+// wp-login.php, fuer angemeldete Kundenkonten ueberall. Fuer nicht angemeldete Besucher bleiben
+// oeffentliche Seiten unberuehrt: Schickt eine Website ihre Besucher dort absichtlich zur
+// Anmeldung (Mitgliederbereich, Login-Zwang), muss das weiter funktionieren.
 add_filter( 'wp_redirect', bw_protect_guard( 'bw_protect_path_guard_redirect' ), 9999 );
 
 function bw_protect_path_guard_redirect( $location ) {
 	if ( ! is_string( $location ) || '' === bw_protect_path_slug() ) {
 		return $location;
 	}
-	if ( ! is_admin() && ! bw_protect_path_on_login_page() ) {
+	if ( ! bw_protect_path_is_login_url( $location ) ) {
 		return $location;
 	}
-	if ( ! bw_protect_path_is_login_url( $location ) || bw_protect_path_known() ) {
+	if ( ! is_admin() && ! bw_protect_path_on_login_page() && ! bw_protect_path_strict() ) {
+		return $location;
+	}
+	if ( bw_protect_path_known() ) {
 		return $location;
 	}
 	return home_url( '/' );

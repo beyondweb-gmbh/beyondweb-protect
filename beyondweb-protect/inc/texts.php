@@ -115,6 +115,10 @@ function bw_protect_texts( $lang = '' ) {
 			'mail_emc_intro'    => 'Die E-Mail-Adresse deines Kontos bei %s wurde geändert. Neue Adresse:',
 			'mail_notme_q'      => 'Du warst das nicht?',
 			'mail_notme_a'      => 'Dann melde dich bitte umgehend bei:',
+			'pwd_grace'         => 'Dein Passwort erfüllt die Passwortregeln dieser Website nicht. Bitte lege bis zum %s ein neues fest.',
+			'pwd_now'           => 'Dein Passwort erfüllt die Passwortregeln dieser Website nicht. Lege jetzt ein neues fest, danach kannst du weiterarbeiten.',
+			'pwd_cta'           => 'Neues Passwort festlegen',
+			'pwd_where'         => 'Klicke weiter unten auf «%s».',
 		),
 		'fr' => array(
 			'title'           => 'Bon retour',
@@ -192,6 +196,10 @@ function bw_protect_texts( $lang = '' ) {
 			'mail_emc_intro'    => 'L’adresse e-mail de votre compte sur %s a été modifiée. Nouvelle adresse :',
 			'mail_notme_q'      => 'Ce n’était pas vous ?',
 			'mail_notme_a'      => 'Veuillez contacter sans tarder :',
+			'pwd_grace'         => 'Votre mot de passe ne respecte pas les règles de ce site. Veuillez en définir un nouveau d’ici au %s.',
+			'pwd_now'           => 'Votre mot de passe ne respecte pas les règles de ce site. Définissez-en un nouveau maintenant pour continuer à travailler.',
+			'pwd_cta'           => 'Définir un nouveau mot de passe',
+			'pwd_where'         => 'Cliquez plus bas sur « %s ».',
 		),
 		'it' => array(
 			'title'           => 'Ciao di nuovo',
@@ -269,6 +277,10 @@ function bw_protect_texts( $lang = '' ) {
 			'mail_emc_intro'    => 'L’indirizzo e-mail del tuo account su %s è stato modificato. Nuovo indirizzo:',
 			'mail_notme_q'      => 'Non sei stato tu?',
 			'mail_notme_a'      => 'Contatta subito:',
+			'pwd_grace'         => 'La tua password non rispetta le regole di questo sito. Impostane una nuova entro il %s.',
+			'pwd_now'           => 'La tua password non rispetta le regole di questo sito. Impostane una nuova adesso per continuare a lavorare.',
+			'pwd_cta'           => 'Imposta una nuova password',
+			'pwd_where'         => 'Più in basso fai clic su «%s».',
 		),
 		'en' => array(
 			'title'           => 'Welcome back',
@@ -346,6 +358,10 @@ function bw_protect_texts( $lang = '' ) {
 			'mail_emc_intro'    => 'The email address of your account at %s was changed. New address:',
 			'mail_notme_q'      => 'Not you?',
 			'mail_notme_a'      => 'Then please contact:',
+			'pwd_grace'         => 'Your password does not meet the password rules of this website. Please set a new one by %s.',
+			'pwd_now'           => 'Your password does not meet the password rules of this website. Set a new one now to continue working.',
+			'pwd_cta'           => 'Set a new password',
+			'pwd_where'         => 'Click “%s” further down.',
 		),
 	);
 

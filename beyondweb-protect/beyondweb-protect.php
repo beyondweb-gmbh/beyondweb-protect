@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       Beyondweb Protect
  * Plugin URI:        https://www.beyondweb.ch
- * Description:       Standards fuer Websites, die Beyondweb technisch betreut. Module: Login, Path, Mail, Uploads, REST, TwoFA.
- * Version:           1.0.7
+ * Description:       Standards fuer Websites, die Beyondweb technisch betreut. Module: Login, Path, Mail, Uploads, REST, TwoFA, Access, Password.
+ * Version:           1.0.8
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            Beyondweb GmbH
@@ -18,7 +18,7 @@ if ( defined( 'BW_PROTECT_VERSION' ) ) {
 	return; // Schon geladen.
 }
 
-define( 'BW_PROTECT_VERSION', '1.0.7' );
+define( 'BW_PROTECT_VERSION', '1.0.8' );
 define( 'BW_PROTECT_LOGO_DEFAULT', 'auto' );
 define( 'BW_PROTECT_DIR', __DIR__ );
 
@@ -52,21 +52,82 @@ function bw_protect_log( $message ) {
 }
 
 /**
+ * Gehoert dieses Konto zum Team der Website? Team-Konten sind alle, die Inhalte bearbeiten
+ * oder die Website bzw. den Shop verwalten duerfen. Massgebend sind die Rechte, nicht der
+ * Name der Rolle: Eigene Rollen werden so richtig eingeordnet, und Kundenkonten (Abonnent,
+ * Shop-Kunde, Mitglied) bleiben draussen. Die Liste folgt der Regel, mit der WooCommerce
+ * den Zugang zum Backend entscheidet, ergaenzt um Seiten, Einstellungen, Benutzerverwaltung
+ * und die Arbeit im Shop (Bestellungen, Produkte, Berichte). Bewusst nicht dabei ist das Recht,
+ * Dateien hochzuladen: Manche Plugins geben es auch Kundenkonten.
+ *
+ * @param WP_User|int|null $user Konto oder dessen ID. Ohne Angabe das angemeldete Konto.
+ */
+function bw_protect_is_team( $user = null ) {
+	if ( null === $user ) {
+		// Sehr frueh aufgerufen (bevor WordPress Konten kennt) gibt es noch kein angemeldetes Konto.
+		$user = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
+	} elseif ( ! ( $user instanceof WP_User ) ) {
+		$user = is_numeric( $user ) && (int) $user > 0 ? get_userdata( (int) $user ) : null;
+	}
+	if ( ! ( $user instanceof WP_User ) || ! $user->exists() ) {
+		return false;
+	}
+
+	$team = false;
+	$caps = array(
+		'edit_posts',
+		'edit_pages',
+		'manage_options',
+		'edit_theme_options',
+		'list_users',
+		'edit_users',
+		'create_users',
+		'promote_users',
+		'manage_woocommerce',
+		'view_admin_dashboard',
+		'edit_shop_orders',
+		'edit_products',
+		'view_woocommerce_reports',
+	);
+	foreach ( $caps as $cap ) {
+		if ( $user->has_cap( $cap ) ) {
+			$team = true;
+			break;
+		}
+	}
+
+	/**
+	 * Einordnung eines Kontos als Team-Konto aendern, z. B. fuer Haendler-Rollen eines Marktplatzes.
+	 *
+	 * @param bool    $team Ergebnis der Pruefung.
+	 * @param WP_User $user Konto.
+	 */
+	return (bool) apply_filters( 'bw_protect_is_team', $team, $user );
+}
+
+/**
  * Module laden. Einzelne Module lassen sich pro Site abschalten:
  * wp option update bw_protect_disabled_modules '["login"]' --format=json
  *
  * login    Login-Seite: Design, Logo, Sprachwahl, eigene Texte
  * mail     Mails zu Anmeldecode, Passwort zuruecksetzen, neuem Konto, geaendertem Passwort und geaenderter Adresse
  * uploads  Groessenlimit fuer Uploads in die Mediathek
- * rest     Benutzerliste der REST-Schnittstelle nur fuer angemeldete Benutzer
+ * rest     Benutzerliste der REST-Schnittstelle nur fuer angemeldete Team-Konten
  * path     Login-Pfad von ASE Pro vor dem Auslesen schuetzen
  * twofa    Anmeldecode per E-Mail (ASE Pro) schon bei der ersten Anmeldung einschalten
+ * access   Team-Konten melden sich nur ueber die Login-Seite an, nicht ueber Formulare der Website
+ * password Frist fuer Team-Konten, deren Passwort die Passwortregeln von ASE Pro nicht erfuellt
  *
  * Ein Fehler in einem Modul darf die Website nicht blockieren:
  * Das Modul wird uebersprungen und der Fehler ins Log geschrieben.
  */
-$bw_protect_modules  = array( 'texts', 'login', 'path', 'mail', 'uploads', 'rest', 'twofa' ); // texts = gemeinsame Texte, immer zuerst.
-$bw_protect_disabled = (array) get_option( 'bw_protect_disabled_modules', array() );
+$bw_protect_modules  = array( 'texts', 'login', 'path', 'mail', 'uploads', 'rest', 'twofa', 'access', 'password' ); // texts = gemeinsame Texte, immer zuerst.
+$bw_protect_disabled = get_option( 'bw_protect_disabled_modules', array() );
+if ( is_string( $bw_protect_disabled ) ) {
+	// Auch als einfache Liste: wp option update bw_protect_disabled_modules 'access password'
+	$bw_protect_disabled = preg_split( '/[^a-z0-9_]+/', strtolower( $bw_protect_disabled ), -1, PREG_SPLIT_NO_EMPTY );
+}
+$bw_protect_disabled = (array) $bw_protect_disabled;
 
 foreach ( $bw_protect_modules as $bw_protect_module ) {
 	if ( 'texts' !== $bw_protect_module && in_array( $bw_protect_module, $bw_protect_disabled, true ) ) {
