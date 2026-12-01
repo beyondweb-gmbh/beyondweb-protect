@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.11
+- Neues Modul `notify`: Meldung per Mail, wenn ein Team-Konto entsteht oder ein bestehendes Konto Team-Rechte erhält (Rollenwechsel, zusätzliche Rolle, einzelnes Recht). Sie geht an die Administrator-E-Mail-Adresse der Website und nennt Konto, Rolle, angemeldetes Konto, Weg, IP-Adresse und Zeit. Kundenkonten lösen nichts aus. Erfasst ist jeder Weg über WordPress (Backend, REST-Schnittstelle, WP-CLI, Plugins), nicht aber ein Eintrag direkt in der Datenbank. Details und Grenzen im README.
+- Geht die Meldung an die Administrator-Adresse, ersetzt sie für Team-Konten den Hinweis «Neue Benutzerregistrierung» von WordPress an dieselbe Adresse. Die Mail ans neue Konto bleibt unverändert.
+- Neuer Schalter `bw_protect_notify_email` für andere Empfänger. Der Hinweis von WordPress an die Administrator-Adresse bleibt dann bestehen. Abschalten: `wp option update bw_protect_disabled_modules notify`.
+- Vor dem Update beachten: Auf Websites, auf denen die Administrator-Adresse dem Kunden gehört, bekommt der Kunde die Meldung. Wer Team-Konten per WP-CLI anlegt (z. B. beim Einrichten), löst sie ebenfalls aus.
+
 ## 1.0.10
 - Korrektur für Websites mit WPML und eigenem Login-Pfad: Login-Adressen, die nur `wp_lang` tragen (nach dem Abmelden, im Anmeldefenster, in älteren Mails), führten in einer Zweitsprache weiterhin auf die Fehlerseite. Ursache war das Modul `path`: Es verglich den Aufruf mit der Login-Adresse, wie WPML sie für die aktuelle Sprache umbaut (`/en/wp-login.php`), und hielt den gewöhnlichen Aufruf von `wp-login.php` deshalb für ungewöhnlich. Massgebend ist jetzt der Pfad von `wp-login.php` selbst, die von WPML umgebaute Adresse gilt weiterhin. Damit greift die Ergänzung um `lang` aus 1.0.9 auch mit eigenem Login-Pfad.
 - Mails auf Websites mit WPML: Der Sprachordner fällt aus den Links auch dann weg, wenn er anders heisst als der Sprachcode von WPML (eigene Sprachen wie `en-us` mit Ordner `en`).

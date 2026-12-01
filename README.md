@@ -1,6 +1,6 @@
 # Beyondweb Protect
 
-WordPress-Plugin für Websites, die Beyondweb technisch betreut. Acht Module:
+WordPress-Plugin für Websites, die Beyondweb technisch betreut. Neun Module:
 
 | Modul | Was es macht |
 |---|---|
@@ -12,13 +12,14 @@ WordPress-Plugin für Websites, die Beyondweb technisch betreut. Acht Module:
 | `twofa` | Schaltet den Anmeldecode per E-Mail (2FA von ASE Pro) schon bei der ersten Anmeldung ein, statt erst beim Öffnen des Profils |
 | `access` | Team-Konten melden sich nur über die Login-Seite an. Über Anmeldeformulare der Website (WooCommerce «Mein Konto», Login-Fenster des Themes, Login-Widgets) kommen sie nicht hinein. Kundenkonten sind nicht betroffen |
 | `password` | Frist für Team-Konten, deren Passwort die Passwortregeln von ASE Pro nicht erfüllt: Hinweis im Backend, nach 90 Tagen ist ein neues Passwort Pflicht |
+| `notify` | Meldung per Mail an die Administrator-Adresse der Website, wenn ein Team-Konto entsteht oder ein bestehendes Konto Team-Rechte erhält |
 
-Das Plugin hat keine Einstellungsseite, keine eigenen REST- oder AJAX-Endpunkte und baut keine Verbindungen nach aussen auf. Es verschickt selbst keine Mails, sondern ersetzt nur Betreff und Inhalt der Mails, die ASE Pro und WordPress ohnehin versenden. Die Sicherheitseinstellungen selbst bleiben in ASE Pro.
+Das Plugin hat keine Einstellungsseite, keine eigenen REST- oder AJAX-Endpunkte und baut keine Verbindungen nach aussen auf. Es ersetzt Betreff und Inhalt der Mails, die ASE Pro und WordPress ohnehin versenden. Eine einzige Mail verschickt es selbst: die Meldung des Moduls `notify` an die Administrator-Adresse der Website. Die Sicherheitseinstellungen selbst bleiben in ASE Pro.
 
 ## Installation und Update (WP-CLI, z. B. über Kinsta)
 
 ```
-wp plugin install https://github.com/beyondweb-gmbh/beyondweb-protect/releases/download/v1.0.10/beyondweb-protect-1.0.10.zip --activate --force
+wp plugin install https://github.com/beyondweb-gmbh/beyondweb-protect/releases/download/v1.0.11/beyondweb-protect-1.0.11.zip --activate --force
 ```
 
 Derselbe Befehl aktualisiert eine bestehende Installation. Zurück auf eine ältere Version: denselben Befehl mit der älteren Versionsnummer.
@@ -119,6 +120,21 @@ Die Frist gilt pro Website. Sie beginnt mit dem ersten Aufruf der Login-Seite od
 
 Das Modul bewertet nichts selbst: Ob ein Passwort genügt, entscheidet ASE Pro. Sind die Passwortregeln dort aus, bleibt das Modul wirkungslos. Kundenkonten sind nie betroffen. Anmeldungen ausserhalb der Login-Seite werden nicht bewertet.
 
+## Meldung bei neuen Team-Konten
+
+Wer in eine Website eindringt, legt häufig zuerst ein eigenes Administrator-Konto an. Das Modul `notify` meldet deshalb per Mail, wenn
+
+- ein neues [Team-Konto](#team-konten-und-kundenkonten) entsteht, oder
+- ein bestehendes Konto Team-Rechte erhält (Rollenwechsel, zusätzliche Rolle, einzelnes Recht).
+
+Die Meldung geht an die Administrator-E-Mail-Adresse der Website (Einstellungen, Allgemein) oder an die Adressen aus `bw_protect_notify_email` (höchstens fünf, getrennt mit Komma, Semikolon oder Leerzeichen). Sie nennt Benutzername, E-Mail-Adresse, Rolle und einzeln vergebene Rechte des Kontos, wer angemeldet war, den Weg (Backend, REST-Schnittstelle, WP-CLI, Cron, XML-RPC, AJAX, Login-Seite, Website), die IP-Adresse und den Zeitpunkt. Die aufgerufene Adresse steht nicht darin, weil sie den Login-Pfad enthalten kann. Kundenkonten lösen nichts aus.
+
+Erfasst ist jeder Weg über WordPress, auch das direkte Schreiben der Rechte eines Kontos. Pro Anfrage geht eine Mail hinaus, auch wenn mehrere Konten entstehen: Die ersten 20 sind aufgeführt, weitere gezählt. Bei einem Import mit sehr vielen Konten meldet das Modul zwischendurch, jeweils nach 500 Konten.
+
+Geht die Meldung an die Administrator-Adresse, ersetzt sie für Team-Konten den Hinweis «Neue Benutzerregistrierung», den WordPress an dieselbe Adresse schickt. Kommt die eigene Meldung für ein Konto nicht zustande, holt das Modul den Hinweis von WordPress nach. Mit eigenem Empfänger in `bw_protect_notify_email` bleibt der Hinweis von WordPress an die Administrator-Adresse bestehen. Die Mail ans neue Konto bleibt in jedem Fall, wie sie ist.
+
+Grenzen: Die Meldung ist ein Warnsignal, kein Schutz. Nichts löst sie aus, wenn jemand Konten direkt in die Datenbank schreibt, die Rechte einer ganzen Rolle ändert, in einem Netzwerk Super-Admin-Rechte vergibt oder Rechte auf einer anderen Website des Netzwerks setzt, oder das Plugin vorher abschaltet. Sie braucht den Mailversand der Website. Steht in der Administrator-Adresse die Adresse des Kunden, bekommt der Kunde die Meldung. Eine Mengenbegrenzung über mehrere Anfragen gibt es nicht: Auf einer Website mit offener Registrierung, die neuen Konten eine Team-Rolle gibt, löst jede Registrierung eine Meldung aus.
+
 ## Sprache
 
 Login-Seite und Mails erscheinen in der Sprache der Website. Die eigenen Texte gibt es in Deutsch, Französisch, Italienisch und Englisch, für alle anderen Sprachen gilt Englisch. Dasselbe gilt für die Meldungen von ASE Pro auf der Login-Seite (falsche Anmeldung, falscher Code, Sperre, Passwortregeln), die ASE Pro nur auf Englisch liefert.
@@ -147,8 +163,9 @@ Im Upload-Feld der Mediathek steht anstelle der technischen Obergrenze des Serve
 | `wp option update bw_protect_upload_max_file 50` | Limit für alle anderen Dateien in MB (Standard 10, `0` = kein Limit) |
 | `wp option update bw_protect_password_days 30` | Frist des Moduls `password` in Tagen (Standard 90, `0` = sofort) |
 | `wp option delete bw_protect_password_start` | Frist des Moduls `password` neu starten |
+| `wp option update bw_protect_notify_email name@example.ch` | Empfänger der Meldung des Moduls `notify` statt der Administrator-Adresse, mehrere mit Komma getrennt. Der Hinweis von WordPress an die Administrator-Adresse bleibt dann bestehen. Wegen des Zeichens `@` nicht über WP-CLI bei Kinsta |
 | `wp user meta delete 12 bw_protect_password_weak` | Vermerk «Passwort erfüllt die Regeln nicht» eines Kontos löschen (hier Konto 12). Die nächste Anmeldung bewertet neu |
-| `wp option update bw_protect_disabled_modules twofa` | Ein Modul auf dieser Site abschalten (`login`, `path`, `mail`, `uploads`, `rest`, `twofa`, `access`, `password`). Ersetzt eine vorhandene Liste. Alle wieder einschalten: `wp option delete bw_protect_disabled_modules` |
+| `wp option update bw_protect_disabled_modules twofa` | Ein Modul auf dieser Site abschalten (`login`, `path`, `mail`, `uploads`, `rest`, `twofa`, `access`, `password`, `notify`). Ersetzt eine vorhandene Liste. Alle wieder einschalten: `wp option delete bw_protect_disabled_modules` |
 | `wp option update bw_protect_disabled_modules 'access password'` | Mehrere Module abschalten, als einfache Liste mit Leerzeichen. Funktioniert auch über WP-CLI bei Kinsta |
 | `wp option update bw_protect_disabled_modules '["uploads","twofa"]' --format=json` | Dasselbe als JSON-Liste. Wegen der Zeichen `[ " ,` nicht über WP-CLI bei Kinsta |
 | `wp plugin deactivate beyondweb-protect` | Alles aus, Login sieht wieder aus wie WordPress-Standard |
@@ -158,6 +175,6 @@ Die Funktionen des Plugins lassen sich aus anderem Code nicht einzeln per `remov
 ## Neue Version veröffentlichen
 
 1. Version an zwei Stellen in `beyondweb-protect/beyondweb-protect.php` erhöhen, `CHANGELOG.md` ergänzen.
-2. Auf GitHub: Actions, links «Release» wählen, «Run workflow», Version eingeben (z. B. `1.0.10`).
+2. Auf GitHub: Actions, links «Release» wählen, «Run workflow», Version eingeben (z. B. `1.0.11`).
 3. Die Action prüft Version und PHP-Syntax, baut die ZIP und legt das Release `v<version>` mit SHA-256-Prüfsumme an.
 4. Zuerst auf einer Site installieren und die Anmeldung testen, danach gestaffelt ausrollen.

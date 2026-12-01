@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       Beyondweb Protect
  * Plugin URI:        https://www.beyondweb.ch
- * Description:       Standards fuer Websites, die Beyondweb technisch betreut. Module: Login, Path, Mail, Uploads, REST, TwoFA, Access, Password.
- * Version:           1.0.10
+ * Description:       Standards fuer Websites, die Beyondweb technisch betreut. Module: Login, Path, Mail, Uploads, REST, TwoFA, Access, Password, Notify.
+ * Version:           1.0.11
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            Beyondweb GmbH
@@ -18,7 +18,7 @@ if ( defined( 'BW_PROTECT_VERSION' ) ) {
 	return; // Schon geladen.
 }
 
-define( 'BW_PROTECT_VERSION', '1.0.10' );
+define( 'BW_PROTECT_VERSION', '1.0.11' );
 define( 'BW_PROTECT_LOGO_DEFAULT', 'auto' );
 define( 'BW_PROTECT_DIR', __DIR__ );
 
@@ -117,11 +117,12 @@ function bw_protect_is_team( $user = null ) {
  * twofa    Anmeldecode per E-Mail (ASE Pro) schon bei der ersten Anmeldung einschalten
  * access   Team-Konten melden sich nur ueber die Login-Seite an, nicht ueber Formulare der Website
  * password Frist fuer Team-Konten, deren Passwort die Passwortregeln von ASE Pro nicht erfuellt
+ * notify   Meldung an die Administrator-Adresse, wenn ein Team-Konto entsteht oder ein Konto Team-Rechte erhaelt
  *
  * Ein Fehler in einem Modul darf die Website nicht blockieren:
  * Das Modul wird uebersprungen und der Fehler ins Log geschrieben.
  */
-$bw_protect_modules  = array( 'texts', 'login', 'path', 'mail', 'uploads', 'rest', 'twofa', 'access', 'password' ); // texts = gemeinsame Texte, immer zuerst.
+$bw_protect_modules  = array( 'texts', 'login', 'path', 'mail', 'uploads', 'rest', 'twofa', 'access', 'password', 'notify' ); // texts = gemeinsame Texte, immer zuerst.
 $bw_protect_disabled = get_option( 'bw_protect_disabled_modules', array() );
 if ( is_string( $bw_protect_disabled ) ) {
 	// Auch als einfache Liste: wp option update bw_protect_disabled_modules 'access password'
