@@ -18,7 +18,7 @@ Das Plugin hat keine Einstellungsseite, keine eigenen REST- oder AJAX-Endpunkte 
 ## Installation und Update (WP-CLI, z. B. über Kinsta)
 
 ```
-wp plugin install https://github.com/beyondweb-gmbh/beyondweb-protect/releases/download/v1.0.8/beyondweb-protect-1.0.8.zip --activate --force
+wp plugin install https://github.com/beyondweb-gmbh/beyondweb-protect/releases/download/v1.0.9/beyondweb-protect-1.0.9.zip --activate --force
 ```
 
 Derselbe Befehl aktualisiert eine bestehende Installation. Zurück auf eine ältere Version: denselben Befehl mit der älteren Versionsnummer.
@@ -127,6 +127,8 @@ Deutsch ist durchgehend in der du-Form: Auf der Login-Seite ersetzt das Plugin d
 
 Die Sprachwahl erscheint nur, wenn die Website mindestens zwei Sprachen hat. Massgebend sind die Sprache der Website, die installierten WordPress-Sprachpakete und Englisch, wenn die Website englisch ist oder WPML, Polylang oder TranslatePress Englisch führen. Varianten derselben Sprache (z. B. Deutsch und Deutsch Schweiz) zählen als eine Sprache. Sobald die Sprachwahl erscheint, ist Englisch immer dabei.
 
+Websites mit WPML: Übersetzt WPML die Login-Seite (Einstellung «Login and registration pages»), bringt es dort eine eigene Sprachwahl mit und leitet beim Sprachwechsel auf eine Login-Adresse mit Sprachordner um (`/en/wp-login.php`). Den Ordner gibt es nicht auf jedem Server, und ein eigener Login-Pfad geht dabei verloren. Hat die Website für das Plugin mindestens zwei Sprachen, fällt die Sprachwahl von WPML weg, auch im Anmeldefenster bei abgelaufener Sitzung. Für Sprachen, die in WPML aktiv sind, tragen die Links der Sprachwahl und die Links in den Mails zusätzlich den Sprachzusatz von WPML (`lang`), die Mail-Links zeigen immer auf `wp-login.php` ohne Sprachordner. Login-Adressen, die nur `wp_lang` tragen (nach dem Abmelden, im Anmeldefenster, in älteren Mails), ergänzt das Plugin beim Aufruf einmal um `lang`. An den Einstellungen von WPML ändert das Plugin nichts. Grenzen: Mit `bw_protect_lang_switcher` auf `off` oder ohne das Modul `login` bleibt die Sprachwahl von WPML stehen, ihr Wechsel führt mit eigenem Login-Pfad weiterhin auf die Fehlerseite. Sprachen, die in WPML aktiv sind, aber kein installiertes WordPress-Sprachpaket haben, zeigt die Sprachwahl des Plugins nicht. Ohne das Modul `mail` bleiben die Mail-Links, wie WPML sie baut. Adressen mit mehr als 2000 Zeichen Abfrage ergänzt das Plugin nicht.
+
 ## Uploads
 
 Das Limit gilt für alle Rollen und nur für die Mediathek: Upload-Fenster, «Datei hinzufügen», Block-Editor sowie Uploads über die REST-Schnittstelle (`/wp/v2/media`) und XML-RPC, also auch aus Apps und Fremdsystemen. Plugin- und Theme-Uploads, Importe und Formulare anderer Plugins bleiben unberührt. ASE Pro verkleinert Bilder erst nach dem Upload, das Limit greift vorher.
@@ -156,6 +158,6 @@ Die Funktionen des Plugins lassen sich aus anderem Code nicht einzeln per `remov
 ## Neue Version veröffentlichen
 
 1. Version an zwei Stellen in `beyondweb-protect/beyondweb-protect.php` erhöhen, `CHANGELOG.md` ergänzen.
-2. Auf GitHub: Actions, links «Release» wählen, «Run workflow», Version eingeben (z. B. `1.0.8`).
+2. Auf GitHub: Actions, links «Release» wählen, «Run workflow», Version eingeben (z. B. `1.0.9`).
 3. Die Action prüft Version und PHP-Syntax, baut die ZIP und legt das Release `v<version>` mit SHA-256-Prüfsumme an.
 4. Zuerst auf einer Site installieren und die Anmeldung testen, danach gestaffelt ausrollen.

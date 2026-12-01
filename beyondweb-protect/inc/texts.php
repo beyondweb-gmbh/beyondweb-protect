@@ -26,6 +26,95 @@ function bw_protect_lang( $locale = '' ) {
 }
 
 /**
+ * Uebersetzt WPML die Login-Seite («Login and registration pages» in den WPML-Einstellungen)?
+ * Dann wertet WPML den WordPress-Zusatz wp_lang selbst aus und leitet auf eine Login-Adresse
+ * mit Sprachordner um (/en/wp-login.php). Ein eigener Login-Pfad geht dabei verloren, und
+ * auf Servern ohne passende Regel gibt es diese Adresse nicht.
+ */
+function bw_protect_wpml_login() {
+	return defined( 'ICL_SITEPRESS_VERSION' ) && (bool) get_option( 'wpml_login_page_translation', false );
+}
+
+/**
+ * Sprachen von WPML: Locale und Sprachcode => Sprachcode (en_US => en, en => en).
+ * Leer, wenn WPML die Login-Seite nicht uebersetzt oder noch keine Sprachen liefert.
+ */
+function bw_protect_wpml_map() {
+	static $maps = array();
+
+	if ( ! bw_protect_wpml_login() ) {
+		return array();
+	}
+	$blog = get_current_blog_id();
+	if ( isset( $maps[ $blog ] ) ) {
+		return $maps[ $blog ];
+	}
+
+	$languages = apply_filters( 'wpml_active_languages', null, array( 'skip_missing' => 0 ) );
+	if ( ! is_array( $languages ) ) {
+		return array(); // WPML ist noch nicht bereit: beim naechsten Aufruf erneut fragen.
+	}
+	$map = array();
+	foreach ( $languages as $key => $language ) {
+		if ( ! is_array( $language ) ) {
+			continue;
+		}
+		$code = '';
+		foreach ( array( isset( $language['language_code'] ) ? $language['language_code'] : '', isset( $language['code'] ) ? $language['code'] : '', $key ) as $candidate ) {
+			if ( is_string( $candidate ) && preg_match( '/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/', $candidate ) ) {
+				$code = $candidate;
+				break;
+			}
+		}
+		if ( '' === $code ) {
+			continue;
+		}
+		$map[ $code ] = $code;
+		if ( ! empty( $language['default_locale'] ) && is_string( $language['default_locale'] ) ) {
+			$map[ $language['default_locale'] ] = $code;
+		}
+	}
+	if ( $map ) {
+		$maps[ $blog ] = $map; // Eine leere Liste wird nicht gemerkt.
+	}
+	return $map;
+}
+
+/**
+ * Sprachcode von WPML zu einer Locale (en_US -> en). Leer, wenn WPML die Login-Seite nicht
+ * uebersetzt oder die Sprache dort nicht aktiv ist. Wie WPML: erst die genaue Locale, dann
+ * die Sprache ohne Region.
+ */
+function bw_protect_wpml_code( $locale ) {
+	if ( ! is_string( $locale ) || '' === $locale ) {
+		return '';
+	}
+	$map = bw_protect_wpml_map();
+	if ( isset( $map[ $locale ] ) ) {
+		return $map[ $locale ];
+	}
+	$code = bw_protect_code( $locale );
+	return '' !== $code && isset( $map[ $code ] ) ? $map[ $code ] : '';
+}
+
+/**
+ * Adresszusaetze, mit denen eine Login-Adresse in einer Sprache oeffnet.
+ * Standard von WordPress ist wp_lang. Uebersetzt WPML die Login-Seite, kommt dessen eigener
+ * Zusatz lang dazu: Damit bleibt WPML auf der aufgerufenen Adresse, statt umzuleiten.
+ *
+ * @return array Schluessel => Wert, noch nicht kodiert.
+ */
+function bw_protect_lang_args( $locale ) {
+	$args = array();
+	$code = bw_protect_wpml_code( $locale );
+	if ( '' !== $code ) {
+		$args['lang'] = $code;
+	}
+	$args['wp_lang'] = (string) $locale;
+	return $args;
+}
+
+/**
  * Eigene Texte in der Sprache der Login-Seite.
  * *_hl = Breite der gelben Markierung unter dem letzten Wort des Titels in Prozent.
  */

@@ -425,6 +425,83 @@ add_filter( 'login_headertext', function () {
 // einzeln auf und verliert beim Wechsel die Adresszusaetze eines eigenen Login-Pfads.
 add_filter( 'login_display_language_dropdown', '__return_false', 99 );
 
+// WPML bringt auf der Login-Seite eine eigene Sprachwahl mit, sobald es die Login-Seite
+// uebersetzt. Sie stuende doppelt da und verliert beim Wechsel den eigenen Login-Pfad.
+// Hat die Website fuer das Plugin mehrere Sprachen, faellt die von WPML weg, auch im
+// Anmeldefenster bei abgelaufener Sitzung. Die Einstellungen von WPML bleiben, wie sie sind.
+// Abgehaengt wird zu Beginn der Fusszeile: Dann ist der Eintrag von WPML sicher registriert.
+// Aendert WPML die Namen, greift die Regel in login.css.
+add_action( 'login_footer', bw_protect_guard( 'bw_protect_login_drop_wpml_switcher' ), -100 );
+
+function bw_protect_login_drop_wpml_switcher() {
+	global $wp_filter;
+
+	if ( ! bw_protect_wpml_login() || count( bw_protect_login_languages() ) < 2 ) {
+		return;
+	}
+	if ( empty( $wp_filter['login_footer'] ) || ! ( $wp_filter['login_footer'] instanceof WP_Hook ) ) {
+		return;
+	}
+
+	$drop = array();
+	foreach ( $wp_filter['login_footer']->callbacks as $priority => $callbacks ) {
+		foreach ( (array) $callbacks as $callback ) {
+			$function = isset( $callback['function'] ) ? $callback['function'] : null;
+			if ( is_array( $function ) && 2 === count( $function ) && is_object( $function[0] ) && 'triggerDropdown' === $function[1]
+				&& $function[0] instanceof \WPML\AdminLanguageSwitcher\AdminLanguageSwitcher ) {
+				$drop[] = array( $function, $priority );
+			}
+		}
+	}
+	foreach ( $drop as $entry ) {
+		remove_action( 'login_footer', $entry[0], $entry[1] );
+	}
+}
+
+// WordPress haengt an Login-Adressen nur wp_lang an (nach dem Abmelden, im Anmeldefenster, in
+// aelteren Mails). Uebersetzt WPML die Login-Seite, leitet es solche Aufrufe auf eine Adresse
+// mit Sprachordner um. Vorher (WPML: login_init, Prioritaet 10) ergaenzt das Plugin einmal den
+// Zusatz lang von WPML. Die uebrigen Adresszusaetze bleiben; WordPress entfernt aus der Zieladresse
+// nur Zeichen, die in einer Adresse nicht roh stehen duerfen (kodierte Werte bleiben unveraendert).
+add_action( 'login_init', bw_protect_guard( 'bw_protect_login_wpml_lang' ), 5 );
+
+function bw_protect_login_wpml_lang() {
+	if ( ! bw_protect_wpml_login() || headers_sent() ) {
+		return;
+	}
+	$method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( (string) $_SERVER['REQUEST_METHOD'] ) : 'GET'; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- nur Vergleich.
+	if ( 'GET' !== $method && 'HEAD' !== $method ) {
+		return;
+	}
+	// phpcs:disable WordPress.Security.NonceVerification.Recommended -- nur lesen.
+	if ( empty( $_GET['wp_lang'] ) || ! is_string( $_GET['wp_lang'] ) ) {
+		return;
+	}
+	if ( isset( $_GET['lang'] ) && is_string( $_GET['lang'] ) && '' !== $_GET['lang'] ) {
+		return; // Die Adresse traegt den Zusatz von WPML schon. Ein leeres lang zaehlt nicht.
+	}
+	$locale = sanitize_locale_name( wp_unslash( $_GET['wp_lang'] ) );
+	// phpcs:enable
+	if ( '' === $locale || '' === bw_protect_wpml_code( $locale ) ) {
+		return;
+	}
+	$query = isset( $_SERVER['QUERY_STRING'] ) ? (string) wp_unslash( $_SERVER['QUERY_STRING'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- wird bereinigt und nur als Abfrage weitergegeben.
+	if ( strlen( $query ) > 2000 ) {
+		return; // Ueberlange Abfragen traegt die Sprachwahl nicht weiter, hier auch nicht.
+	}
+	$base   = bw_protect_login_query_without_lang();
+	$target = $base . ( '' !== $base ? '&' : '' ) . bw_protect_login_language_query( $locale );
+	// Nie auf die Adresse umleiten, die gerade aufgerufen wurde (Schutz vor einer Schleife, falls
+	// der Server den angehaengten Zusatz nicht einliest).
+	if ( $target === $query || wp_sanitize_redirect( '?' . $target ) === '?' . $query ) {
+		return;
+	}
+
+	nocache_headers();
+	wp_redirect( '?' . $target, 302, 'Beyondweb Protect' ); // phpcs:ignore WordPress.Security.SafeRedirect -- relative Adresse, bleibt auf der aufgerufenen Seite.
+	exit;
+}
+
 /**
  * Sprachen fuer die Sprachwahl: Sprachcode => Locale, je Sprache ein Eintrag.
  *
@@ -558,6 +635,7 @@ function bw_protect_login_query_without_lang() {
 	}
 	$query = (string) preg_replace( '/[\x00-\x20\x7f]+/', '', $query ); // Steuerzeichen und Leerraum haben in einer Abfrage nichts zu suchen.
 
+	$wpml = bw_protect_wpml_login();
 	$keep = array();
 	foreach ( explode( '&', $query ) as $part ) {
 		if ( '' === $part ) {
@@ -568,15 +646,32 @@ function bw_protect_login_query_without_lang() {
 		if ( 'wp_lang' === $key || 0 === strpos( $key, 'wp_lang[' ) ) {
 			continue;
 		}
+		// Sprachzusaetze von WPML: Die Links setzen lang selbst (siehe bw_protect_lang_args()).
+		if ( $wpml && ( 'lang' === $key || 0 === strpos( $key, 'lang[' ) || 'wpml_lang' === $key || 0 === strpos( $key, 'wpml_lang[' ) ) ) {
+			continue;
+		}
 		$keep[] = $part;
 	}
 	return implode( '&', $keep );
 }
 
 /**
+ * Sprachzusaetze eines Links der Sprachwahl, kodiert: «wp_lang=en_US», mit WPML
+ * «lang=en&wp_lang=en_US».
+ */
+function bw_protect_login_language_query( $locale ) {
+	$parts = array();
+	foreach ( bw_protect_lang_args( $locale ) as $key => $value ) {
+		$parts[] = $key . '=' . rawurlencode( $value );
+	}
+	return implode( '&', $parts );
+}
+
+/**
  * Sprachwahl ausgeben: ein Link je Sprache, die aktuelle Sprache hervorgehoben.
  * Die Links behalten alle Adresszusaetze der aktuellen Seite (eigener Login-Pfad,
- * Weiterleitungsziel) und wechseln die Sprache ueber den WordPress-Standard wp_lang.
+ * Weiterleitungsziel) und wechseln die Sprache ueber den WordPress-Standard wp_lang,
+ * mit WPML zusaetzlich ueber dessen Zusatz lang.
  * Sie sind relativ («?...») und zeigen deshalb nie auf einen anderen Server.
  */
 function bw_protect_login_language_nav() {
@@ -611,7 +706,7 @@ function bw_protect_login_language_nav() {
 		} else {
 			printf(
 				'<li><a class="bw-lang-item" href="%1$s" hreflang="%2$s" title="%3$s">%4$s<span class="screen-reader-text" lang="%2$s"> %5$s</span></a></li>',
-				esc_attr( '?' . $base . ( '' !== $base ? '&' : '' ) . 'wp_lang=' . rawurlencode( $locale ) ),
+				esc_attr( '?' . $base . ( '' !== $base ? '&' : '' ) . bw_protect_login_language_query( $locale ) ),
 				esc_attr( $code ),
 				esc_attr( $name ),
 				esc_html( strtoupper( $code ) ),

@@ -42,6 +42,65 @@ function bw_protect_mail_lang( $user_id, $use_request ) {
 }
 
 /**
+ * Link auf die Login-Seite um die Sprache der Mail ergaenzen. Die Adresse hat bereits eine Abfrage.
+ * Ohne WPML wie bisher: wp_lang wird angehaengt. Uebersetzt WPML die Login-Seite, entfernt das
+ * Plugin Sprachzusaetze und Sprachordner, die WPML eingefuegt hat, und setzt lang und wp_lang selbst.
+ */
+function bw_protect_mail_lang_url( $url, $locale ) {
+	if ( ! bw_protect_wpml_login() ) {
+		return $url . '&wp_lang=' . rawurlencode( $locale );
+	}
+	// Die Abfrage wird bewusst nicht zerlegt und neu gebaut: Schluessel und Benutzername bleiben
+	// Zeichen fuer Zeichen, wie WordPress sie kodiert hat. Gestrichen werden nur die Sprachzusaetze.
+	$url  = bw_protect_mail_plain_login( $url );
+	$pos  = strpos( $url, '?' );
+	$head = false === $pos ? $url : substr( $url, 0, $pos );
+	$keep = array();
+	foreach ( explode( '&', false === $pos ? '' : substr( $url, $pos + 1 ) ) as $part ) {
+		if ( '' === $part ) {
+			continue;
+		}
+		$pieces = explode( '=', $part, 2 );
+		$key    = rawurldecode( $pieces[0] );
+		if ( 'lang' === $key || 'wp_lang' === $key || 0 === strpos( $key, 'lang[' ) || 0 === strpos( $key, 'wp_lang[' ) ) {
+			continue;
+		}
+		$keep[] = $part;
+	}
+	foreach ( bw_protect_lang_args( $locale ) as $key => $value ) {
+		$keep[] = $key . '=' . rawurlencode( $value );
+	}
+	return $head . '?' . implode( '&', $keep );
+}
+
+/**
+ * Login-Adresse mit Sprachordner von WPML (/en/wp-login.php) auf wp-login.php der Website zurueckfuehren.
+ * Den Sprachordner gibt es nicht auf jedem Server, mit dem Zusatz lang braucht WPML ihn nicht.
+ * Ersetzt wird nur, wenn die Adresse genau der Login-Adresse der Website mit einem Sprachcode
+ * von WPML davor entspricht.
+ */
+function bw_protect_mail_plain_login( $url ) {
+	$pos   = strpos( $url, '?' );
+	$head  = false === $pos ? $url : substr( $url, 0, $pos );
+	$tail  = false === $pos ? '' : substr( $url, $pos );
+	$plain = network_site_url( 'wp-login.php' );
+	$file  = 'wp-login.php';
+	if ( ! is_string( $plain ) || substr( $plain, -strlen( $file ) ) !== $file ) {
+		return $url;
+	}
+	$bare = static function ( $address ) {
+		return (string) preg_replace( '#^https?:#i', '', $address );
+	};
+	foreach ( array_unique( array_values( bw_protect_wpml_map() ) ) as $code ) {
+		$folder = substr( $plain, 0, -strlen( $file ) ) . $code . '/' . $file;
+		if ( $bare( $head ) === $bare( $folder ) ) {
+			return substr( $head, 0, -strlen( $code . '/' . $file ) ) . $file . $tail;
+		}
+	}
+	return $url;
+}
+
+/**
  * Name der Website als reiner Text.
  */
 function bw_protect_mail_site_name() {
@@ -213,8 +272,7 @@ function bw_protect_mail_reset( $email, $key = '', $user_login = '', $user = nul
 	$lang   = bw_protect_lang( $locale );
 	$t      = bw_protect_texts( $lang );
 	$name   = bw_protect_mail_site_name();
-	$url    = network_site_url( 'wp-login.php?action=rp&key=' . rawurlencode( $key ) . '&login=' . rawurlencode( $user_login ), 'login' )
-		. '&wp_lang=' . rawurlencode( $locale );
+	$url    = bw_protect_mail_lang_url( network_site_url( 'wp-login.php?action=rp&key=' . rawurlencode( $key ) . '&login=' . rawurlencode( $user_login ), 'login' ), $locale );
 
 	$rows = array(
 		bw_protect_mail_p( esc_html( sprintf( $t['mail_reset_intro'], $name ) ) ),
@@ -258,8 +316,8 @@ function bw_protect_mail_new_user( $email, $user = null ) {
 	$name   = bw_protect_mail_site_name();
 
 	// Seite «Passwort festlegen» in der Sprache der Mail oeffnen.
-	if ( false === strpos( $url, 'wp_lang=' ) ) {
-		$url .= '&wp_lang=' . rawurlencode( $locale );
+	if ( false === strpos( $url, 'wp_lang=' ) || bw_protect_wpml_login() ) {
+		$url = bw_protect_mail_lang_url( $url, $locale );
 	}
 
 	$login = function_exists( 'bw_protect_login_email_only' ) && bw_protect_login_email_only()

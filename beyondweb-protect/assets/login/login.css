@@ -47,6 +47,8 @@ body.login:not(.interim-login) {
 body.login.bw-2fa-email:not(.interim-login),
 body.login:not(.interim-login):has(form[name="validate_2fa_form"]) { --bw-micro: 28px; }
 body.login:not(.interim-login) .language-switcher { display: none !important; }
+/* Sprachwahl von WPML: faellt weg, sobald die Website fuer das Plugin mehrere Sprachen hat (siehe modules/login.php). */
+body.login.bw-has-lang .wpml-login-ls { display: none !important; }
 
 /* ---------- Karte ---------- */
 .login:not(.interim-login) #login {
