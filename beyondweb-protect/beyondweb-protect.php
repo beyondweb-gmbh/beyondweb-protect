@@ -3,7 +3,7 @@
  * Plugin Name:       Beyondweb Protect
  * Plugin URI:        https://www.beyondweb.ch
  * Description:       Standards fuer Websites, die Beyondweb technisch betreut. Module: Login, Path, Mail, Uploads, REST, TwoFA, Access, Password.
- * Version:           1.0.9
+ * Version:           1.0.10
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            Beyondweb GmbH
@@ -18,7 +18,7 @@ if ( defined( 'BW_PROTECT_VERSION' ) ) {
 	return; // Schon geladen.
 }
 
-define( 'BW_PROTECT_VERSION', '1.0.9' );
+define( 'BW_PROTECT_VERSION', '1.0.10' );
 define( 'BW_PROTECT_LOGO_DEFAULT', 'auto' );
 define( 'BW_PROTECT_DIR', __DIR__ );
 

@@ -217,11 +217,16 @@ function bw_protect_path_plain_login_request() {
 	if ( preg_match( '~^https?://[^/]+(/.*)?$~i', $path, $match ) ) {
 		$path = isset( $match[1] ) ? $match[1] : '/'; // Anfrage mit vollstaendiger Adresse.
 	}
+	// Massgebend ist der Pfad von wp-login.php selbst. Zusaetzlich gilt der Pfad, den andere Plugins
+	// fuer Login-Adressen daraus machen: WPML setzt in einer Zweitsprache den Sprachordner davor
+	// (/en/wp-login.php), sobald die Anfrage nur wp_lang traegt. Der Vergleich nur damit hielt dann
+	// den gewoehnlichen Aufruf von wp-login.php fuer ungewoehnlich.
+	$plain    = wp_parse_url( site_url( 'wp-login.php' ), PHP_URL_PATH );
 	$expected = wp_parse_url( site_url( 'wp-login.php', 'login' ), PHP_URL_PATH );
-	if ( ! is_string( $expected ) || '' === $expected ) {
+	if ( ! is_string( $plain ) || '' === $plain ) {
 		return true;
 	}
-	return $path === $expected;
+	return $path === $plain || ( is_string( $expected ) && '' !== $expected && $path === $expected );
 }
 
 /**

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.10
+- Korrektur für Websites mit WPML und eigenem Login-Pfad: Login-Adressen, die nur `wp_lang` tragen (nach dem Abmelden, im Anmeldefenster, in älteren Mails), führten in einer Zweitsprache weiterhin auf die Fehlerseite. Ursache war das Modul `path`: Es verglich den Aufruf mit der Login-Adresse, wie WPML sie für die aktuelle Sprache umbaut (`/en/wp-login.php`), und hielt den gewöhnlichen Aufruf von `wp-login.php` deshalb für ungewöhnlich. Massgebend ist jetzt der Pfad von `wp-login.php` selbst, die von WPML umgebaute Adresse gilt weiterhin. Damit greift die Ergänzung um `lang` aus 1.0.9 auch mit eigenem Login-Pfad.
+- Mails auf Websites mit WPML: Der Sprachordner fällt aus den Links auch dann weg, wenn er anders heisst als der Sprachcode von WPML (eigene Sprachen wie `en-us` mit Ordner `en`).
+
 ## 1.0.9
 - Websites mit WPML: Übersetzt WPML die Login-Seite, blendet es dort eine eigene Sprachwahl ein. Sie stand zusätzlich zur Sprachwahl des Plugins da. Hat die Website für das Plugin mindestens zwei Sprachen, fällt die von WPML jetzt weg, auch im Anmeldefenster bei abgelaufener Sitzung. Die Einstellungen von WPML bleiben unverändert.
 - Korrektur für Websites mit WPML: Der Wechsel der Sprache auf der Login-Seite führte auf eine Fehlerseite. WPML leitete auf eine Login-Adresse mit Sprachordner um (`/en/wp-login.php`), ein eigener Login-Pfad ging dabei verloren. Für Sprachen, die in WPML aktiv sind, tragen die Links der Sprachwahl und die Links in den Mails «Passwort zurücksetzen» und «Neues Konto» jetzt zusätzlich den Sprachzusatz von WPML (`lang`). Die Mail-Links zeigen immer auf `wp-login.php` der Website, ohne Sprachordner.

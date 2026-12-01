@@ -76,8 +76,11 @@ function bw_protect_mail_lang_url( $url, $locale ) {
 /**
  * Login-Adresse mit Sprachordner von WPML (/en/wp-login.php) auf wp-login.php der Website zurueckfuehren.
  * Den Sprachordner gibt es nicht auf jedem Server, mit dem Zusatz lang braucht WPML ihn nicht.
- * Ersetzt wird nur, wenn die Adresse genau der Login-Adresse der Website mit einem Sprachcode
- * von WPML davor entspricht.
+ * Ersetzt wird nur, wenn die Adresse genau der Login-Adresse der Website mit einem einzelnen
+ * Ordner in der Form eines Sprachkuerzels davor entspricht (en, pt-br). Der Ordner muss nicht dem
+ * Sprachcode von WPML gleichen: Bei eigenen Sprachen heisst der Code en-us, der Ordner en.
+ * Das Ergebnis ist immer die eigene Login-Adresse der Website. In einem Netzwerk gilt nur der
+ * genaue Sprachcode, weil dort auch Unterseiten in einem Ordner liegen.
  */
 function bw_protect_mail_plain_login( $url ) {
 	$pos   = strpos( $url, '?' );
@@ -91,11 +94,19 @@ function bw_protect_mail_plain_login( $url ) {
 	$bare = static function ( $address ) {
 		return (string) preg_replace( '#^https?:#i', '', $address );
 	};
-	foreach ( array_unique( array_values( bw_protect_wpml_map() ) ) as $code ) {
-		$folder = substr( $plain, 0, -strlen( $file ) ) . $code . '/' . $file;
-		if ( $bare( $head ) === $bare( $folder ) ) {
-			return substr( $head, 0, -strlen( $code . '/' . $file ) ) . $file . $tail;
-		}
+	$base = $bare( substr( $plain, 0, -strlen( $file ) ) );
+	$rest = $bare( $head );
+	if ( 0 !== strpos( $rest, $base ) ) {
+		return $url;
+	}
+	$rest = substr( $rest, strlen( $base ) ); // «en/wp-login.php»
+	if ( substr( $rest, -strlen( '/' . $file ) ) !== '/' . $file ) {
+		return $url;
+	}
+	$folder = substr( $rest, 0, -strlen( '/' . $file ) );
+	$codes  = array_unique( array_values( bw_protect_wpml_map() ) );
+	if ( in_array( $folder, $codes, true ) || ( ! is_multisite() && $codes && preg_match( '/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/', $folder ) ) ) {
+		return substr( $head, 0, -strlen( $folder . '/' . $file ) ) . $file . $tail;
 	}
 	return $url;
 }
