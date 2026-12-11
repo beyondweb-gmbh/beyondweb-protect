@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.12
+- Modul `mail`, Mail mit dem Anmeldecode: Der Satz nach der Frage «Du hast dich nicht angemeldet?» lautet neu «Dann kannst du diese Nachricht ignorieren. Ohne den Code kommt niemand in dein Konto.», in Französisch, Italienisch und Englisch sinngemäss. Bisher stand dort «Dann kennt jemand dein Passwort. Ändere es bitte sofort.». Microsoft 365 hat die Code-Mail vermutlich wegen dieses Satzes als Phishing eingestuft und zurückgehalten, obwohl der Versand über SMTP sauber lief. Der neue Text folgt der Mail «Passwort zurücksetzen», die bei Microsoft 365 ankam. Aufbau und Gestaltung der Mail bleiben gleich.
+- Neuer WP-CLI-Befehl `wp bw-protect mail-status`: zeigt, welches Plugin den Mailversand übernimmt (FluentSMTP, WP Mail SMTP, Easy WP SMTP, «Email Delivery» von ASE), Absenderadresse und -name samt «Force From», den Anmeldecode per E-Mail von ASE Pro mit den Pflichtrollen, das Modul `twofa`, die Version und abgeschaltete Module. Mit `--format=json` als JSON. Der Befehl liest nur: Er verschickt nichts und schreibt nichts in die Datenbank. Zugangsdaten der SMTP-Verbindungen, API-Schlüssel und den Login-Pfad gibt er nie aus. Er läuft auch, wenn Module abgeschaltet sind, und über WP-CLI bei Kinsta.
+
 ## 1.0.11
 - Neues Modul `notify`: Meldung per Mail, wenn ein Team-Konto entsteht oder ein bestehendes Konto Team-Rechte erhält (Rollenwechsel, zusätzliche Rolle, einzelnes Recht). Sie geht an die Administrator-E-Mail-Adresse der Website und nennt Konto, Rolle, angemeldetes Konto, Weg, IP-Adresse und Zeit. Kundenkonten lösen nichts aus. Erfasst ist jeder Weg über WordPress (Backend, REST-Schnittstelle, WP-CLI, Plugins), nicht aber ein Eintrag direkt in der Datenbank. Details und Grenzen im README.
 - Geht die Meldung an die Administrator-Adresse, ersetzt sie für Team-Konten den Hinweis «Neue Benutzerregistrierung» von WordPress an dieselbe Adresse. Die Mail ans neue Konto bleibt unverändert.

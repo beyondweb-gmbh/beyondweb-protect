@@ -3,7 +3,7 @@
  * Plugin Name:       Beyondweb Protect
  * Plugin URI:        https://www.beyondweb.ch
  * Description:       Standards fuer Websites, die Beyondweb technisch betreut. Module: Login, Path, Mail, Uploads, REST, TwoFA, Access, Password, Notify.
- * Version:           1.0.11
+ * Version:           1.0.12
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            Beyondweb GmbH
@@ -18,7 +18,7 @@ if ( defined( 'BW_PROTECT_VERSION' ) ) {
 	return; // Schon geladen.
 }
 
-define( 'BW_PROTECT_VERSION', '1.0.11' );
+define( 'BW_PROTECT_VERSION', '1.0.12' );
 define( 'BW_PROTECT_LOGO_DEFAULT', 'auto' );
 define( 'BW_PROTECT_DIR', __DIR__ );
 
@@ -122,13 +122,17 @@ function bw_protect_is_team( $user = null ) {
  * Ein Fehler in einem Modul darf die Website nicht blockieren:
  * Das Modul wird uebersprungen und der Fehler ins Log geschrieben.
  */
-$bw_protect_modules  = array( 'texts', 'login', 'path', 'mail', 'uploads', 'rest', 'twofa', 'access', 'password', 'notify' ); // texts = gemeinsame Texte, immer zuerst.
-$bw_protect_disabled = get_option( 'bw_protect_disabled_modules', array() );
-if ( is_string( $bw_protect_disabled ) ) {
-	// Auch als einfache Liste: wp option update bw_protect_disabled_modules 'access password'
-	$bw_protect_disabled = preg_split( '/[^a-z0-9_]+/', strtolower( $bw_protect_disabled ), -1, PREG_SPLIT_NO_EMPTY );
+function bw_protect_disabled_modules() {
+	$disabled = get_option( 'bw_protect_disabled_modules', array() );
+	if ( is_string( $disabled ) ) {
+		// Auch als einfache Liste: wp option update bw_protect_disabled_modules 'access password'
+		$disabled = preg_split( '/[^a-z0-9_]+/', strtolower( $disabled ), -1, PREG_SPLIT_NO_EMPTY );
+	}
+	return (array) $disabled;
 }
-$bw_protect_disabled = (array) $bw_protect_disabled;
+
+$bw_protect_modules  = array( 'texts', 'login', 'path', 'mail', 'uploads', 'rest', 'twofa', 'access', 'password', 'notify' ); // texts = gemeinsame Texte, immer zuerst.
+$bw_protect_disabled = bw_protect_disabled_modules();
 
 foreach ( $bw_protect_modules as $bw_protect_module ) {
 	if ( 'texts' !== $bw_protect_module && in_array( $bw_protect_module, $bw_protect_disabled, true ) ) {
@@ -147,6 +151,18 @@ foreach ( $bw_protect_modules as $bw_protect_module ) {
 		if ( 'texts' === $bw_protect_module ) {
 			break; // Ohne Texte laeuft kein Modul: Plugin bleibt wirkungslos, die Website laeuft weiter.
 		}
+	}
+}
+
+/**
+ * WP-CLI-Befehl «wp bw-protect mail-status» (nur lesend). Laedt unabhaengig von
+ * bw_protect_disabled_modules, weil er gerade auch bei abgeschalteten Modulen Auskunft gibt.
+ */
+if ( defined( 'WP_CLI' ) && WP_CLI && is_readable( BW_PROTECT_DIR . '/inc/cli.php' ) ) {
+	try {
+		require_once BW_PROTECT_DIR . '/inc/cli.php';
+	} catch ( \Throwable $bw_protect_error ) {
+		bw_protect_log( 'WP-CLI-Befehl nicht geladen: ' . $bw_protect_error->getMessage() );
 	}
 }
 

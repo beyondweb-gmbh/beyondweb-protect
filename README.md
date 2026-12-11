@@ -19,7 +19,7 @@ Das Plugin hat keine Einstellungsseite, keine eigenen REST- oder AJAX-Endpunkte 
 ## Installation und Update (WP-CLI, z. B. über Kinsta)
 
 ```
-wp plugin install https://github.com/beyondweb-gmbh/beyondweb-protect/releases/download/v1.0.11/beyondweb-protect-1.0.11.zip --activate --force
+wp plugin install https://github.com/beyondweb-gmbh/beyondweb-protect/releases/download/v1.0.12/beyondweb-protect-1.0.12.zip --activate --force
 ```
 
 Derselbe Befehl aktualisiert eine bestehende Installation. Zurück auf eine ältere Version: denselben Befehl mit der älteren Versionsnummer.
@@ -151,6 +151,24 @@ Das Limit gilt für alle Rollen und nur für die Mediathek: Upload-Fenster, «Da
 
 Im Upload-Feld der Mediathek steht anstelle der technischen Obergrenze des Servers («Maximale Dateigrösse für Uploads») der Hinweis mit den beiden Limits.
 
+## Mailversand prüfen
+
+```
+wp bw-protect mail-status
+```
+
+Zeigt in je einer Zeile:
+
+- `smtp`: welches Plugin den Mailversand übernimmt, mit dem Versandweg in Klammern. Erkannt werden FluentSMTP (aktiv und mindestens eine Verbindung gespeichert, massgebend ist die Standardverbindung), WP Mail SMTP und Easy WP SMTP (aktiv und ein anderer Mailer als «Default (none)», bei SMTP mit Server, Easy WP SMTP zusätzlich mit Absenderadresse und -name) und das Modul «Email Delivery» von ASE. Mehrere Treffer stehen alle da. Ohne Treffer: `keins (PHP mail)`. Andere Mail-Plugins (z. B. Post SMTP) und Easy WP SMTP vor Version 2 erkennt der Befehl nicht, sie erscheinen ebenfalls als `keins (PHP mail)`. Hat FluentSMTP die Simulation eingeschaltet, steht das dabei: Dann geht keine Mail hinaus.
+- `from`: Absendername und -adresse, so wie die Filter `wp_mail_from` und `wp_mail_from_name` sie liefern, ohne dass eine Mail entsteht. FluentSMTP und ASE setzen den Absender erst beim Versand, bei ihnen zeigt diese Zeile ihn nicht. Massgebend ist dann `force_from`.
+- `force_from`: pro Plugin aus `smtp`, ob es Absenderadresse und -name erzwingt («Force From»).
+- `twofa`: ob ASE Pro aktiv und dessen 2FA an ist, für welche Rollen der Code per E-Mail Pflicht ist, für welche Rollen ASE Pro ihn automatisch einschaltet («Enable the email method by default»), und ob das Modul `twofa` läuft.
+- `protect`: Version und abgeschaltete Module.
+
+Mit `--format=json` kommt dasselbe als JSON, z. B. für die Auswertung über n8n.
+
+Der Befehl liest nur. Er verschickt nichts, ruft `wp_mail` nicht auf und schreibt nichts in die Datenbank. Server, Benutzernamen und Passwörter der SMTP-Verbindungen, API-Schlüssel und den Login-Pfad gibt er nie aus, auch nicht mit `--debug`. Er läuft auch, wenn Module über `bw_protect_disabled_modules` abgeschaltet sind, und erfüllt die Zeichenregeln von WP-CLI bei Kinsta.
+
 ## Schalter pro Site
 
 | Befehl | Wirkung |
@@ -175,6 +193,6 @@ Die Funktionen des Plugins lassen sich aus anderem Code nicht einzeln per `remov
 ## Neue Version veröffentlichen
 
 1. Version an zwei Stellen in `beyondweb-protect/beyondweb-protect.php` erhöhen, `CHANGELOG.md` ergänzen.
-2. Auf GitHub: Actions, links «Release» wählen, «Run workflow», Version eingeben (z. B. `1.0.11`).
+2. Auf GitHub: Actions, links «Release» wählen, «Run workflow», Version eingeben (z. B. `1.0.12`).
 3. Die Action prüft Version und PHP-Syntax, baut die ZIP und legt das Release `v<version>` mit SHA-256-Prüfsumme an.
 4. Zuerst auf einer Site installieren und die Anmeldung testen, danach gestaffelt ausrollen.
