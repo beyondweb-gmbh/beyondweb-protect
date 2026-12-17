@@ -158,15 +158,16 @@ wp config set BW_PROTECT_RELAY <wert> --type=constant
 
 Der Wert ist der Zugang zum SMTP-Dienst als `login:schlüssel`, base64url-kodiert (nur `A-Z a-z 0-9 - _`, ohne `=`). So erfüllt er die Zeichenregeln von WP-CLI bei Kinsta. Der Wert steht nur in `wp-config.php` der Websites, nie in diesem Repository, in der Datenbank oder in einer Ausgabe des Plugins. Entfernen: `wp config delete BW_PROTECT_RELAY`.
 
-Ohne die Konstante verhält sich die Website genau wie ohne das Modul. Server und Absender sind im Plugin hinterlegt (Port 587 mit STARTTLS) und lassen sich bei Bedarf mit den Konstanten `BW_PROTECT_RELAY_HOST` und `BW_PROTECT_RELAY_FROM` überschreiben. Absendername ist der Name der Website, eine Antwortadresse gibt es nicht.
+Ohne die Konstante gehen alle Mails wie bisher über die Website. Server und Absender sind im Plugin hinterlegt (Port 587 mit STARTTLS) und lassen sich bei Bedarf mit den Konstanten `BW_PROTECT_RELAY_HOST` und `BW_PROTECT_RELAY_FROM` überschreiben. Ist einer dieser Werte ungültig, versendet das Modul nichts (`mail-status` nennt den Grund), statt auf den hinterlegten Server auszuweichen. Absendername ist der Name der Website, eine Antwortadresse gibt es nicht.
 
 So funktioniert es:
 
-- Das Modul `mail` kennzeichnet seine fünf Mails mit einer internen Kopfzeile. Nach allen anderen `wp_mail`-Filtern entfernt es die Kopfzeile wieder und merkt sich genau diese Mail (Empfänger, Betreff, Inhalt). Die Kopfzeile kommt nie im Postfach an.
+- Das Modul `mail` kennzeichnet seine fünf Mails mit einer internen Kopfzeile, deren Wert pro Anfrage zufällig ist. Eine von aussen eingeschleuste Kopfzeile gleichen Namens zählt deshalb nicht. Nach allen anderen `wp_mail`-Filtern entfernt das Modul die Kopfzeile wieder und merkt sich genau diese Mail (Empfänger, Betreff, Inhalt). Die Kopfzeile kommt nicht im Postfach an, ausser ein Plugin ersetzt `wp_mail()`, ohne den Filter `wp_mail` auszulösen.
 - Im Filter `pre_wp_mail` verschickt das Modul `relay` nur diese gemerkte Mail, mit einer eigenen PHPMailer-Instanz von WordPress. Das klappt gleich mit und ohne SMTP-Plugin: FluentSMTP, WP Mail SMTP und Easy WP SMTP lösen denselben Filter aus. Ist die Mail verschickt, sendet sie weder WordPress noch das SMTP-Plugin ein zweites Mal.
 - Die Mail geht als HTML mit Textfassung hinaus, die Message-ID trägt die Absenderdomain.
+- Über den zentralen Versand geht eine Mail nur mit genau einem Empfänger, ohne Cc/Bcc und ohne Anhang. Fügt ein anderes Plugin Kopien hinzu (z. B. «BCC an Admin»), bleibt die Mail auf dem normalen Weg, damit die Kopie ankommt.
 
-Fallback: Scheitert der Versand (Server nicht erreichbar, Anmeldung abgelehnt, Zeitüberschreitung nach 10 Sekunden), geht die Mail auf dem normalen Weg der Website hinaus, wie ohne das Modul. Im PHP-Error-Log steht dann eine Zeile mit dem Grund (Verbindung, Anmeldung, Empfänger, Versand) und dem gekürzten Empfänger (`j***@example.ch`), ohne Zugang, Server und Inhalt. Nach einem Fehler bei Verbindung oder Anmeldung pausiert das Modul 5 Minuten und nutzt in dieser Zeit direkt den normalen Weg, damit die Login-Seite nicht bei jeder Mail auf den Timeout wartet.
+Fallback: Scheitert der Versand (Server nicht erreichbar, Anmeldung abgelehnt, keine Antwort innerhalb von 5 Sekunden pro Schritt des SMTP-Dialogs), geht die Mail auf dem normalen Weg der Website hinaus, wie ohne das Modul. Im PHP-Error-Log steht dann eine Zeile mit dem Grund («Verbindung oder Anmeldung» bzw. «Versand», bei Bedarf mit «Zeitüberschreitung») und dem gekürzten Empfänger (`j***@example.ch`), ohne Zugang, Server und Inhalt. Nach einem Fehler bei Verbindung oder Anmeldung und nach jedem Fehler, der 5 Sekunden oder länger gedauert hat, pausiert das Modul 5 Minuten und nutzt in dieser Zeit direkt den normalen Weg, damit die Login-Seite nicht bei jeder Mail wartet. Im ungünstigsten Fall (Server antwortet nach der Verbindung nicht mehr) wartet eine einzelne Mail einige Schritte zu je 5 Sekunden, bevor der Fallback greift.
 
 Grenzen:
 
@@ -174,6 +175,8 @@ Grenzen:
 - Ohne das Modul `mail` gibt es nichts zu kennzeichnen: Dann tut auch `relay` nichts.
 - Ein Plugin, das `wp_mail()` ersetzt, ohne die Filter `wp_mail` und `pre_wp_mail` auszulösen, umgeht das Modul. Die Mails gehen dann wie bisher über die Website.
 - Ein Schlüssel für alle Websites: Wer `wp-config.php` einer Website lesen kann, kann über den Dienst versenden. Bei Verdacht den Schlüssel zentral erneuern und auf allen Websites neu setzen.
+- Der zentrale Versand greift vor Sperren des Mailversands: Simulation von FluentSMTP, «Do not send» von WP Mail SMTP, Plugins, die auf Staging-Websites Mails unterdrücken. Kinsta kopiert `wp-config.php` beim Anlegen einer Staging-Umgebung mit, dort gehen die fünf Mails also echt hinaus. Auf Staging bei Bedarf `wp config delete BW_PROTECT_RELAY`.
+- Nimmt der Dienst die Mail an, gilt sie als verschickt, auch wenn er sie danach nicht zustellt (z. B. weil er den Empfänger nach einem Bounce gesperrt hat). Dann gibt es keinen Fallback. Gesperrte Empfänger und Zustellung stehen im Log des Dienstes. Link- und Öffnungs-Tracking des Dienstes für diese Mails ausschalten: Sonst zeigt der Link zum Zurücksetzen auf eine fremde Adresse.
 
 Testmail ohne Fallback, nur nach Absprache:
 
@@ -181,7 +184,7 @@ Testmail ohne Fallback, nur nach Absprache:
 wp bw-protect relay-test 1
 ```
 
-Schickt eine kurze Testnachricht in der Sprache des Kontos an das Konto mit der ID 1. Klappt der Versand nicht, geht keine Mail hinaus, und der Befehl nennt den Grund. Die ID statt der Adresse, weil WP-CLI bei Kinsta das Zeichen `@` nicht annimmt.
+Schickt eine kurze Testnachricht in der Sprache des Kontos an das Konto mit der ID 1. Klappt der Versand nicht, geht keine Mail hinaus, und der Befehl nennt den Grund. Der Test beachtet keine Pause und löst keine aus. Die ID statt der Adresse, weil WP-CLI bei Kinsta das Zeichen `@` nicht annimmt.
 
 ## Uploads
 
@@ -201,7 +204,7 @@ Zeigt in je einer Zeile:
 - `from`: Absendername und -adresse, so wie die Filter `wp_mail_from` und `wp_mail_from_name` sie liefern, ohne dass eine Mail entsteht. FluentSMTP und ASE setzen den Absender erst beim Versand, bei ihnen zeigt diese Zeile ihn nicht. Massgebend ist dann `force_from`.
 - `force_from`: pro Plugin aus `smtp`, ob es Absenderadresse und -name erzwingt («Force From»).
 - `twofa`: ob ASE Pro aktiv und dessen 2FA an ist, für welche Rollen der Code per E-Mail Pflicht ist, für welche Rollen ASE Pro ihn automatisch einschaltet («Enable the email method by default»), und ob das Modul `twofa` läuft.
-- `relay`: `aktiv`, oder `aus` mit Grund (`kein Schlüssel`, `Schlüssel ungültig`, `Modul aus`, `Modul mail aus`). Nach einem Fehler steht dabei, bis wann der zentrale Versand pausiert. Server, Login und Schlüssel erscheinen nie.
+- `relay`: `aktiv`, oder `aus` mit Grund (`kein Schlüssel`, `Schlüssel ungültig`, `BW_PROTECT_RELAY_HOST oder BW_PROTECT_RELAY_FROM ungültig`, `Modul aus`, `Modul mail aus`). Nach einem Fehler steht dabei, bis wann der zentrale Versand pausiert. Server, Login und Schlüssel erscheinen nie.
 - `protect`: Version und abgeschaltete Module.
 
 Mit `--format=json` kommt dasselbe als JSON, z. B. für die Auswertung über n8n.

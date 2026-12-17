@@ -426,7 +426,7 @@ function bw_protect_cli_relay_test( $args ) {
 		WP_CLI::error( 'Relay aus (' . $status['reason'] . ').' );
 	}
 
-	$user_id = isset( $args[0] ) && ctype_digit( (string) $args[0] ) ? (int) $args[0] : 0;
+	$user_id = isset( $args[0] ) && preg_match( '/^[0-9]+$/', (string) $args[0] ) ? (int) $args[0] : 0;
 	$user    = $user_id > 0 ? get_userdata( $user_id ) : false;
 	if ( ! ( $user instanceof WP_User ) || ! is_email( $user->user_email ) ) {
 		WP_CLI::error( 'Kein Konto mit gültiger E-Mail-Adresse zu dieser ID.' );
@@ -450,7 +450,7 @@ function bw_protect_cli_relay_test( $args ) {
 
 	$masked = bw_protect_relay_mask( $user->user_email );
 	if ( true === $result ) {
-		WP_CLI::success( 'Testmail über das Relay verschickt an ' . $masked . '. Zustellung im Brevo-Log prüfen.' );
+		WP_CLI::success( 'Testmail über das Relay verschickt an ' . $masked . '. Zustellung im Log des zentralen Dienstes prüfen.' );
 		return;
 	}
 	WP_CLI::error( 'Relay-Versand an ' . $masked . ' fehlgeschlagen (' . $result . '). Es ging keine Mail hinaus.' );

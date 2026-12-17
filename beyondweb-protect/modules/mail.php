@@ -200,6 +200,23 @@ function bw_protect_mail_marker() {
 }
 
 /**
+ * Wert der Kopfzeile: zufaellig pro Anfrage. Nur Mails, die dieses Modul gebaut hat, tragen ihn.
+ * Eine Kopfzeile, die jemand ueber ein anderes Plugin einschleust, hat einen anderen Wert und
+ * gilt nicht als Mail dieses Moduls.
+ */
+function bw_protect_mail_token() {
+	static $token = '';
+	if ( '' === $token ) {
+		try {
+			$token = bin2hex( random_bytes( 16 ) );
+		} catch ( \Throwable $error ) {
+			$token = wp_generate_password( 32, false, false );
+		}
+	}
+	return $token;
+}
+
+/**
  * Mail als HTML und als Mail dieses Moduls kennzeichnen. Vorhandene Kopfzeilen bleiben erhalten.
  */
 function bw_protect_mail_headers( $headers ) {
@@ -214,7 +231,7 @@ function bw_protect_mail_headers( $headers ) {
 		}
 	}
 	$list[] = 'Content-Type: text/html; charset=UTF-8';
-	$list[] = bw_protect_mail_marker() . ': 1';
+	$list[] = bw_protect_mail_marker() . ': ' . bw_protect_mail_token();
 	return $list;
 }
 
@@ -248,11 +265,14 @@ function bw_protect_mail_strip_marker( $args ) {
 	}
 	$marker = strtolower( bw_protect_mail_marker() ) . ':';
 	$lines  = array();
+	$seen   = false;
 	$found  = false;
 	foreach ( (array) $args['headers'] as $header ) {
 		foreach ( preg_split( '/\r\n|\r|\n/', (string) $header ) as $line ) {
 			if ( 0 === stripos( trim( $line ), $marker ) ) {
-				$found = true;
+				// Kopfzeile immer entfernen, als Mail dieses Moduls gilt sie nur mit dem richtigen Wert.
+				$seen  = true;
+				$found = $found || hash_equals( bw_protect_mail_token(), trim( substr( trim( $line ), strlen( $marker ) ) ) );
 				continue;
 			}
 			if ( '' !== trim( $line ) ) {
@@ -260,11 +280,13 @@ function bw_protect_mail_strip_marker( $args ) {
 			}
 		}
 	}
-	if ( ! $found ) {
-		return $args;
+	if ( ! $seen ) {
+		return $args; // Andere Mails bleiben Zeichen fuer Zeichen, wie sie sind.
 	}
-	$args['headers']                  = $lines;
-	$GLOBALS['bw_protect_mail_relay'] = bw_protect_mail_signature( $args );
+	$args['headers'] = $lines;
+	if ( $found ) {
+		$GLOBALS['bw_protect_mail_relay'] = bw_protect_mail_signature( $args );
+	}
 	return $args;
 }
 

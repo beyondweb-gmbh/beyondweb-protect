@@ -24,34 +24,32 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * SMTP-Server. Kein Geheimnis, ueberschreibbar mit BW_PROTECT_RELAY_HOST.
+ * Ein ungueltiger eigener Wert ergibt '' (kein Versand), damit ein Tippfehler den
+ * Zugang nicht an den Standardserver schickt.
  */
 function bw_protect_relay_host() {
-	if ( defined( 'BW_PROTECT_RELAY_HOST' ) && is_string( BW_PROTECT_RELAY_HOST ) ) {
-		$host = strtolower( trim( BW_PROTECT_RELAY_HOST ) );
-		if ( preg_match( '/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/', $host ) ) {
-			return $host;
-		}
+	if ( ! defined( 'BW_PROTECT_RELAY_HOST' ) ) {
+		return 'smtp-relay.brevo.com';
 	}
-	return 'smtp-relay.brevo.com';
+	$host = is_string( BW_PROTECT_RELAY_HOST ) ? strtolower( trim( BW_PROTECT_RELAY_HOST ) ) : '';
+	return preg_match( '/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/', $host ) ? $host : '';
 }
 
 /**
  * Absenderadresse. Kein Geheimnis, ueberschreibbar mit BW_PROTECT_RELAY_FROM.
  */
 function bw_protect_relay_from() {
-	if ( defined( 'BW_PROTECT_RELAY_FROM' ) && is_string( BW_PROTECT_RELAY_FROM ) ) {
-		$from = trim( BW_PROTECT_RELAY_FROM );
-		if ( is_email( $from ) ) {
-			return $from;
-		}
+	if ( ! defined( 'BW_PROTECT_RELAY_FROM' ) ) {
+		return 'wp@notify.beyondweb.ch';
 	}
-	return 'wp@notify.beyondweb.ch';
+	$from = is_string( BW_PROTECT_RELAY_FROM ) ? trim( BW_PROTECT_RELAY_FROM ) : '';
+	return is_email( $from ) ? $from : ''; // Ungueltig: kein Versand.
 }
 
 /**
  * Zugang aus BW_PROTECT_RELAY. Ergebnis nur im Speicher, nie ausgeben oder protokollieren.
  *
- * @return array 'status' (ok, missing, invalid), bei ok zusaetzlich 'login' und 'key'.
+ * @return array 'status' (ok, missing, invalid, settings), bei ok zusaetzlich 'login' und 'key'.
  */
 function bw_protect_relay_credentials() {
 	if ( ! defined( 'BW_PROTECT_RELAY' ) ) {
@@ -87,6 +85,9 @@ function bw_protect_relay_credentials() {
 	if ( '' === $login || '' === $key || preg_match( '/[\x00-\x20\x7f]/', $login . $key ) ) {
 		return array( 'status' => 'invalid' );
 	}
+	if ( '' === bw_protect_relay_host() || '' === bw_protect_relay_from() ) {
+		return array( 'status' => 'settings' ); // Eigener Server oder Absender ungueltig.
+	}
 	return array(
 		'status' => 'ok',
 		'login'  => $login,
@@ -101,7 +102,13 @@ function bw_protect_relay_credentials() {
  * @return int Zeitpunkt (Unix), bis zu dem pausiert wird, oder 0.
  */
 function bw_protect_relay_paused_until() {
-	$until = get_transient( 'bw_protect_relay_pause' );
+	if ( wp_using_ext_object_cache() ) {
+		$until = get_transient( 'bw_protect_relay_pause' );
+	} else {
+		// Nur lesen: get_transient() wuerde ein abgelaufenes Transient aus der Datenbank loeschen,
+		// und «wp bw-protect mail-status» schreibt nichts.
+		$until = get_option( '_transient_bw_protect_relay_pause' );
+	}
 	return is_numeric( $until ) && (int) $until > time() ? (int) $until : 0;
 }
 
@@ -119,6 +126,8 @@ function bw_protect_relay_status() {
 	);
 	if ( 'missing' === $creds['status'] ) {
 		$state['reason'] = 'kein Schlüssel';
+	} elseif ( 'settings' === $creds['status'] ) {
+		$state['reason'] = 'BW_PROTECT_RELAY_HOST oder BW_PROTECT_RELAY_FROM ungültig';
 	} elseif ( 'ok' !== $creds['status'] ) {
 		$state['reason'] = 'Schlüssel ungültig';
 	} elseif ( ! function_exists( 'bw_protect_mail_signature' ) ) {
@@ -192,35 +201,55 @@ function bw_protect_relay_text( $html ) {
 }
 
 /**
+ * Kopfzeilen, bei denen die Mail auf dem normalen Weg bleibt: Kopien an weitere Empfaenger.
+ * Die Mails dieses Plugins haben keine. Setzt ein anderes Plugin solche Kopien (z. B. «BCC an
+ * Admin»), sollen sie wie bisher ankommen.
+ */
+function bw_protect_relay_has_copies( $headers ) {
+	$lines = is_array( $headers ) ? $headers : preg_split( '/\r\n|\r|\n/', (string) $headers );
+	foreach ( (array) $lines as $line ) {
+		if ( preg_match( '/^\s*b?cc\s*:\s*\S/i', (string) $line ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
  * Mail ueber den zentralen Dienst verschicken.
  *
- * @param array $atts       Felder wie bei wp_mail: to, subject, message, headers, attachments.
- * @param bool  $use_pause  Pause nach Fehler beachten (aus nur fuer «wp bw-protect relay-test»).
- * @return true|string true bei Erfolg, sonst ein Grund ohne Geheimnisse
- *                     (config, pause, recipient, attachments, Verbindung, Anmeldung, Empfaenger, Versand).
+ * @param array $atts Felder wie bei wp_mail: to, subject, message, headers, attachments, embeds.
+ * @param bool  $live true im normalen Betrieb: Pause beachten und nach Fehler setzen. false nur fuer
+ *                    «wp bw-protect relay-test»: ohne Pause, ohne Fallback.
+ * @return true|string true bei Erfolg, sonst ein Grund ohne Geheimnisse.
  */
-function bw_protect_relay_send( array $atts, $use_pause = true ) {
+function bw_protect_relay_send( array $atts, $live = true ) {
 	static $failed = false; // Nach einem Fehler in dieser Anfrage nicht erneut warten.
 
 	$creds = bw_protect_relay_credentials();
 	if ( 'ok' !== $creds['status'] ) {
-		return 'config';
+		return 'Konfiguration';
 	}
-	if ( $use_pause && ( $failed || bw_protect_relay_paused_until() ) ) {
-		return 'pause';
+	if ( $live && ( $failed || bw_protect_relay_paused_until() ) ) {
+		return 'Pause';
 	}
 	if ( ! empty( $atts['attachments'] ) || ! empty( $atts['embeds'] ) ) {
-		return 'attachments'; // Die Mails dieses Plugins haben keine Anhaenge und keine eingebetteten Bilder.
+		return 'Anhang'; // Die Mails dieses Plugins haben keine Anhaenge und keine eingebetteten Bilder.
 	}
+	if ( bw_protect_relay_has_copies( isset( $atts['headers'] ) ? $atts['headers'] : '' ) ) {
+		return 'Kopie';
+	}
+	// Genau ein Empfaenger: So kann ein Teilerfolg (einige Empfaenger abgelehnt) keinen
+	// doppelten Versand ueber den Fallback ausloesen.
 	$to = bw_protect_relay_recipients( isset( $atts['to'] ) ? $atts['to'] : '' );
-	if ( ! $to ) {
-		return 'recipient';
+	if ( 1 !== count( $to ) ) {
+		return 'Empfänger';
 	}
 
-	if ( ! class_exists( '\PHPMailer\PHPMailer\PHPMailer' ) ) {
-		require_once ABSPATH . WPINC . '/PHPMailer/PHPMailer.php';
-		require_once ABSPATH . WPINC . '/PHPMailer/SMTP.php';
-		require_once ABSPATH . WPINC . '/PHPMailer/Exception.php';
+	foreach ( array( 'PHPMailer', 'SMTP', 'Exception' ) as $class ) {
+		if ( ! class_exists( 'PHPMailer\\PHPMailer\\' . $class ) ) {
+			require_once ABSPATH . WPINC . '/PHPMailer/' . $class . '.php';
+		}
 	}
 
 	$from    = bw_protect_relay_from();
@@ -228,6 +257,8 @@ function bw_protect_relay_send( array $atts, $use_pause = true ) {
 	$subject = trim( (string) preg_replace( '/[\r\n]+/', ' ', isset( $atts['subject'] ) ? (string) $atts['subject'] : '' ) );
 	$message = isset( $atts['message'] ) ? (string) $atts['message'] : '';
 	$html    = bw_protect_relay_is_html( isset( $atts['headers'] ) ? $atts['headers'] : '' );
+	$start   = microtime( true );
+	$stage   = 'Verbindung';
 
 	$mail = new \PHPMailer\PHPMailer\PHPMailer( true );
 	try {
@@ -239,18 +270,16 @@ function bw_protect_relay_send( array $atts, $use_pause = true ) {
 		$mail->SMTPAuth    = true;
 		$mail->Username    = $creds['login'];
 		$mail->Password    = $creds['key'];
-		$mail->Timeout     = 10;
+		$mail->Timeout     = 5; // Pro Schritt des SMTP-Dialogs.
 		$mail->SMTPDebug   = 0;
 		$mail->Debugoutput = static function () {}; // Nie etwas aus dem SMTP-Dialog ausgeben.
 		$mail->CharSet     = \PHPMailer\PHPMailer\PHPMailer::CHARSET_UTF8;
 		$mail->XMailer     = ' '; // Keine Kopfzeile X-Mailer.
 		$mail->Hostname    = substr( $from, strrpos( $from, '@' ) + 1 ); // Message-ID auf der Absenderdomain.
-		$mail->getSMTPInstance()->Timelimit = 10;
+		$mail->getSMTPInstance()->Timelimit = 5;
 
 		$mail->setFrom( $from, '' !== $name ? $name : $from );
-		foreach ( $to as $address ) {
-			$mail->addAddress( $address );
-		}
+		$mail->addAddress( $to[0] );
 		$mail->Subject = $subject;
 		if ( $html ) {
 			$mail->isHTML( true );
@@ -261,50 +290,50 @@ function bw_protect_relay_send( array $atts, $use_pause = true ) {
 			$mail->Body = $message;
 		}
 
+		// Erst Verbindung, STARTTLS und Anmeldung, dann der Versand ueber dieselbe Verbindung.
+		// So ist die Einordnung des Fehlers unabhaengig von der Sprache der Fehlermeldung.
+		if ( ! $mail->smtpConnect() ) {
+			throw new \RuntimeException( 'connect' );
+		}
+		$stage = 'Versand';
 		$mail->send();
 	} catch ( \Throwable $error ) {
 		$failed = true;
-		$reason = bw_protect_relay_reason( $error->getMessage() );
-		if ( in_array( $reason, array( 'Verbindung', 'Anmeldung' ), true ) ) {
+		$mail->smtpClose();
+		// Die Meldung von PHPMailer kann Antworten des Servers enthalten: nie protokollieren.
+		$reason = 'Verbindung' === $stage ? 'Verbindung oder Anmeldung' : 'Versand';
+		$slow   = microtime( true ) - $start >= 5;
+		if ( $live && ( 'Verbindung' === $stage || $slow ) ) {
 			set_transient( 'bw_protect_relay_pause', time() + 5 * MINUTE_IN_SECONDS, 5 * MINUTE_IN_SECONDS );
 		}
-		bw_protect_log( 'Relay: Versand fehlgeschlagen (' . $reason . '), normaler Versand der Website übernimmt. Empfänger: ' . implode( ', ', array_map( 'bw_protect_relay_mask', $to ) ) );
-		$mail->smtpClose();
+		bw_protect_log(
+			'Relay: Versand fehlgeschlagen (' . $reason . ( $slow ? ', Zeitüberschreitung' : '' ) . '), '
+			. ( $live ? 'normaler Versand der Website übernimmt' : 'Testmail, kein Fallback' )
+			. '. Empfänger: ' . bw_protect_relay_mask( $to[0] )
+		);
 		return $reason;
 	}
 	$mail->smtpClose();
 
-	/** Wie wp_mail() nach erfolgreichem Versand. */
-	do_action(
-		'wp_mail_succeeded',
-		array(
-			'to'          => $to,
-			'subject'     => $subject,
-			'message'     => $message,
-			'headers'     => isset( $atts['headers'] ) ? $atts['headers'] : '',
-			'attachments' => array(),
-		)
-	);
+	// Wie wp_mail() nach erfolgreichem Versand. Ein Fehler in fremdem Code darf nicht dazu
+	// fuehren, dass die bereits verschickte Mail ueber den Fallback ein zweites Mal hinausgeht.
+	try {
+		do_action(
+			'wp_mail_succeeded',
+			array(
+				'to'          => $to,
+				'subject'     => $subject,
+				'message'     => $message,
+				'headers'     => isset( $atts['headers'] ) ? $atts['headers'] : '',
+				'attachments' => array(),
+				'embeds'      => array(),
+			)
+		);
+	} catch ( \Throwable $error ) {
+		bw_protect_log( 'Relay: Fehler in einer Aktion nach dem Versand, Mail ist verschickt.' );
+	}
 
 	return true;
-}
-
-/**
- * Fehler von PHPMailer grob einordnen. Die Meldung selbst kann Antworten des Servers
- * enthalten und wird deshalb nie protokolliert.
- */
-function bw_protect_relay_reason( $message ) {
-	$message = strtolower( (string) $message );
-	if ( false !== strpos( $message, 'authenticate' ) ) {
-		return 'Anmeldung';
-	}
-	if ( false !== strpos( $message, 'connect' ) || false !== strpos( $message, 'starttls' ) || false !== strpos( $message, 'tls' ) ) {
-		return 'Verbindung';
-	}
-	if ( false !== strpos( $message, 'recipient' ) ) {
-		return 'Empfaenger';
-	}
-	return 'Versand';
 }
 
 add_filter( 'pre_wp_mail', bw_protect_guard( 'bw_protect_relay_pre_wp_mail' ), 1, 2 );
