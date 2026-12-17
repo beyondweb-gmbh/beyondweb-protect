@@ -11,8 +11,8 @@
  * Optionen und Schluessel, gegen den Quellcode geprueft (Dezember 2026):
  * FluentSMTP 2.5.0, WP Mail SMTP 4.11.0, Easy WP SMTP 2.15.1, ASE und ASE Pro 9.5.1.
  *
- * relay-test verschickt genau eine Testmail ueber den zentralen Versand (Modul relay), ohne
- * Fallback. Auch er gibt weder Zugang noch Server aus.
+ * relay-test verschickt genau eine Testmail ueber die Vermittlungsstelle (Modul relay), ohne
+ * Fallback. Auch er gibt das Token nie aus.
  *
  * Geladen nur unter WP-CLI und unabhaengig von bw_protect_disabled_modules.
  */
@@ -278,15 +278,17 @@ function bw_protect_cli_twofa() {
 }
 
 /**
- * Stand des zentralen Versands (Modul relay). Nie Server, Login oder Schluessel.
+ * Stand des Ersatzwegs fuer Login-Mails (Modul relay). Nie das Token.
  *
- * @return array 'active' (bool), 'reason' (Grund fuer «aus»), 'paused_until' (Unix-Zeit oder 0).
+ * @return array 'active' (bool), 'reason' (Grund fuer «aus»), 'mode', 'smtp', 'paused_until' (Unix-Zeit oder 0).
  */
 function bw_protect_cli_relay() {
 	if ( ! function_exists( 'bw_protect_relay_status' ) ) {
 		return array(
 			'active'       => false,
 			'reason'       => 'Modul aus',
+			'mode'         => '',
+			'smtp'         => '',
 			'paused_until' => 0,
 		);
 	}
@@ -300,10 +302,17 @@ function bw_protect_cli_relay_line( array $relay ) {
 	if ( empty( $relay['active'] ) ) {
 		return 'aus (' . $relay['reason'] . ')';
 	}
-	if ( ! empty( $relay['paused_until'] ) ) {
-		return 'aktiv, nach Fehler pausiert bis ' . wp_date( 'H:i', (int) $relay['paused_until'] );
+	if ( 'immer' === $relay['mode'] ) {
+		$line = 'aktiv, Login-Mails immer über die Vermittlungsstelle';
+	} elseif ( 'ersatz' === $relay['mode'] ) {
+		$line = 'aktiv als Ersatz, Login-Mails über ' . $relay['smtp'] . ', Vermittlungsstelle nur bei Fehler';
+	} else {
+		$line = 'aktiv, kein eigenes SMTP: Login-Mails über die Vermittlungsstelle';
 	}
-	return 'aktiv';
+	if ( ! empty( $relay['paused_until'] ) ) {
+		$line .= ', nach Fehler pausiert bis ' . wp_date( 'H:i', (int) $relay['paused_until'] );
+	}
+	return $line;
 }
 
 /**
@@ -402,8 +411,9 @@ function bw_protect_cli_mail_status( $args, $assoc_args ) {
 WP_CLI::add_command( 'bw-protect mail-status', 'bw_protect_cli_mail_status' );
 
 /**
- * Schickt eine Testmail ueber den zentralen Versand an ein Konto. Ohne Fallback: Scheitert
- * der Versand, geht keine Mail hinaus und der Befehl nennt den Grund. Nur nach Absprache ausloesen.
+ * Schickt eine Testmail ueber die Vermittlungsstelle an ein Konto, auch wenn die Website ein
+ * eigenes SMTP hat. Ohne Fallback: Scheitert der Versand, geht keine Mail hinaus und der Befehl
+ * nennt den Grund. Nur nach Absprache ausloesen.
  *
  * ## OPTIONS
  *
@@ -418,7 +428,7 @@ function bw_protect_cli_relay_test( $args ) {
 	if ( ! function_exists( 'bw_protect_relay_send' ) ) {
 		WP_CLI::error( 'Modul relay ist abgeschaltet.' );
 	}
-	if ( ! function_exists( 'bw_protect_mail_html' ) ) {
+	if ( ! function_exists( 'bw_protect_mail_payload' ) ) {
 		WP_CLI::error( 'Modul mail ist abgeschaltet.' );
 	}
 	$status = bw_protect_relay_status();
@@ -432,17 +442,11 @@ function bw_protect_cli_relay_test( $args ) {
 		WP_CLI::error( 'Kein Konto mit gültiger E-Mail-Adresse zu dieser ID.' );
 	}
 
-	$lang = bw_protect_mail_lang( $user->ID, false );
-	$t    = bw_protect_texts( $lang );
-	$name = bw_protect_mail_site_name();
-	$html = bw_protect_mail_html( array( bw_protect_mail_p( esc_html( sprintf( $t['mail_test_intro'], $name ) ), 24 ) ), $lang );
-
 	$result = bw_protect_relay_send(
+		bw_protect_mail_payload( 'test', bw_protect_mail_lang( $user->ID, false ) ),
 		array(
 			'to'          => $user->user_email,
-			'subject'     => sprintf( $t['mail_test_subject'], $name ),
-			'message'     => $html,
-			'headers'     => array( 'Content-Type: text/html; charset=UTF-8' ),
+			'headers'     => array(),
 			'attachments' => array(),
 		),
 		false
@@ -450,10 +454,10 @@ function bw_protect_cli_relay_test( $args ) {
 
 	$masked = bw_protect_relay_mask( $user->user_email );
 	if ( true === $result ) {
-		WP_CLI::success( 'Testmail über das Relay verschickt an ' . $masked . '. Zustellung im Log des zentralen Dienstes prüfen.' );
+		WP_CLI::success( 'Testmail über die Vermittlungsstelle verschickt an ' . $masked . '. Zustellung im Log von Brevo prüfen.' );
 		return;
 	}
-	WP_CLI::error( 'Relay-Versand an ' . $masked . ' fehlgeschlagen (' . $result . '). Es ging keine Mail hinaus.' );
+	WP_CLI::error( 'Versand über die Vermittlungsstelle an ' . $masked . ' fehlgeschlagen (' . $result . '). Es ging keine Mail hinaus.' );
 }
 
 WP_CLI::add_command( 'bw-protect relay-test', 'bw_protect_cli_relay_test' );

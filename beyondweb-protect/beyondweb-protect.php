@@ -111,7 +111,7 @@ function bw_protect_is_team( $user = null ) {
  *
  * login    Login-Seite: Design, Logo, Sprachwahl, eigene Texte
  * mail     Mails zu Anmeldecode, Passwort zuruecksetzen, neuem Konto, geaendertem Passwort und geaenderter Adresse
- * relay    Diese fuenf Mails ueber den zentralen Versand schicken (nur mit BW_PROTECT_RELAY in wp-config.php)
+ * relay    Ersatzweg fuer diese fuenf Mails ueber die Vermittlungsstelle (nur mit BW_PROTECT_RELAY in wp-config.php)
  * uploads  Groessenlimit fuer Uploads in die Mediathek
  * rest     Benutzerliste der REST-Schnittstelle nur fuer angemeldete Team-Konten
  * path     Login-Pfad von ASE Pro vor dem Auslesen schuetzen
