@@ -1,12 +1,13 @@
 # Beyondweb Protect
 
-WordPress-Plugin für Websites, die Beyondweb technisch betreut. Neun Module:
+WordPress-Plugin für Websites, die Beyondweb technisch betreut. Zehn Module:
 
 | Modul | Was es macht |
 |---|---|
 | `login` | Einheitliche Login-Seite samt «Neues Passwort» und Anmeldefenster bei abgelaufener Sitzung, Kundenlogo automatisch, eigene Texte und die Meldungen von ASE Pro in Deutsch, Französisch, Italienisch und Englisch, Sprachwahl auf mehrsprachigen Websites |
 | `path` | Schützt den eigenen Login-Pfad von ASE Pro («Change Login URL») vor dem Auslesen |
 | `mail` | Schlichte Mails ohne Farben und Bilder für Anmeldecode (2FA von ASE Pro), Passwort zurücksetzen, neues Konto, Passwort geändert und E-Mail-Adresse geändert |
+| `relay` | Ersatzweg für diese fünf Mails über die Vermittlungsstelle von Beyondweb: ohne eigenes SMTP immer, mit eigenem SMTP nur bei dessen Fehler. Nur aktiv, wenn die Konstante `BW_PROTECT_RELAY` in `wp-config.php` steht |
 | `uploads` | Grössenlimit für Uploads in die Mediathek: Bilder 2 MB, alle anderen Dateien 10 MB, mit verständlicher Fehlermeldung |
 | `rest` | Benutzerliste der REST-Schnittstelle nur für angemeldete Team-Konten. Jedes angemeldete Konto erreicht weiterhin sein eigenes |
 | `twofa` | Schaltet den Anmeldecode per E-Mail (2FA von ASE Pro) schon bei der ersten Anmeldung ein, statt erst beim Öffnen des Profils |
@@ -14,12 +15,12 @@ WordPress-Plugin für Websites, die Beyondweb technisch betreut. Neun Module:
 | `password` | Frist für Team-Konten, deren Passwort die Passwortregeln von ASE Pro nicht erfüllt: Hinweis im Backend, nach 90 Tagen ist ein neues Passwort Pflicht |
 | `notify` | Meldung per Mail an die Administrator-Adresse der Website, wenn ein Team-Konto entsteht oder ein bestehendes Konto Team-Rechte erhält |
 
-Das Plugin hat keine Einstellungsseite, keine eigenen REST- oder AJAX-Endpunkte und baut keine Verbindungen nach aussen auf. Es ersetzt Betreff und Inhalt der Mails, die ASE Pro und WordPress ohnehin versenden. Eine einzige Mail verschickt es selbst: die Meldung des Moduls `notify` an die Administrator-Adresse der Website. Die Sicherheitseinstellungen selbst bleiben in ASE Pro.
+Das Plugin hat keine Einstellungsseite und keine eigenen REST- oder AJAX-Endpunkte. Es ersetzt Betreff und Inhalt der Mails, die ASE Pro und WordPress ohnehin versenden. Eine einzige Mail verschickt es selbst: die Meldung des Moduls `notify` an die Administrator-Adresse der Website. Eine Verbindung nach aussen baut es nur mit dem Modul `relay` auf, und nur wenn dessen Konstante gesetzt ist: per HTTPS zur Vermittlungsstelle für Login-Mails. Die Sicherheitseinstellungen selbst bleiben in ASE Pro.
 
 ## Installation und Update (WP-CLI, z. B. über Kinsta)
 
 ```
-wp plugin install https://github.com/beyondweb-gmbh/beyondweb-protect/releases/download/v1.0.12/beyondweb-protect-1.0.12.zip --activate --force
+wp plugin install https://github.com/beyondweb-gmbh/beyondweb-protect/releases/download/v1.1.0/beyondweb-protect-1.1.0.zip --activate --force
 ```
 
 Derselbe Befehl aktualisiert eine bestehende Installation. Zurück auf eine ältere Version: denselben Befehl mit der älteren Versionsnummer.
@@ -145,6 +146,63 @@ Die Sprachwahl erscheint nur, wenn die Website mindestens zwei Sprachen hat. Mas
 
 Websites mit WPML: Übersetzt WPML die Login-Seite (Einstellung «Login and registration pages»), bringt es dort eine eigene Sprachwahl mit und leitet beim Sprachwechsel auf eine Login-Adresse mit Sprachordner um (`/en/wp-login.php`). Den Ordner gibt es nicht auf jedem Server, und ein eigener Login-Pfad geht dabei verloren. Hat die Website für das Plugin mindestens zwei Sprachen, fällt die Sprachwahl von WPML weg, auch im Anmeldefenster bei abgelaufener Sitzung. Für Sprachen, die in WPML aktiv sind, tragen die Links der Sprachwahl und die Links in den Mails zusätzlich den Sprachzusatz von WPML (`lang`), die Mail-Links zeigen immer auf `wp-login.php` ohne Sprachordner. Login-Adressen, die nur `wp_lang` tragen (nach dem Abmelden, im Anmeldefenster, in älteren Mails), ergänzt das Plugin beim Aufruf einmal um `lang`. An den Einstellungen von WPML ändert das Plugin nichts. Grenzen: Mit `bw_protect_lang_switcher` auf `off` oder ohne das Modul `login` bleibt die Sprachwahl von WPML stehen, ihr Wechsel führt mit eigenem Login-Pfad weiterhin auf die Fehlerseite. Sprachen, die in WPML aktiv sind, aber kein installiertes WordPress-Sprachpaket haben, zeigt die Sprachwahl des Plugins nicht. Ohne das Modul `mail` bleiben die Mail-Links, wie WPML sie baut. Adressen mit mehr als 2000 Zeichen Abfrage ergänzt das Plugin nicht.
 
+## Ersatzweg für Login-Mails
+
+Microsoft 365 hält Login-Mails von Kundenwebsites häufig zurück, vor allem wenn die Website ohne eigenes SMTP über den Server versendet. Das Modul `relay` gibt den fünf Mails des Moduls `mail` (Anmeldecode, Passwort zurücksetzen, neues Konto, Passwort geändert, E-Mail-Adresse geändert) einen Ersatzweg über eine Vermittlungsstelle von Beyondweb (n8n), die über Brevo mit der Absenderadresse `wp@notify.beyondweb.ch` versendet. Nur diese fünf Mails: Formulare, Shop, Hinweise an den Admin und die Meldung des Moduls `notify` laufen nie über diesen Weg.
+
+Wann der Ersatzweg greift:
+
+| Website | Login-Mails gehen |
+|---|---|
+| ohne eigenes SMTP (Versand über den Server) | über die Vermittlungsstelle. Scheitert das, wie bisher über den Server |
+| mit eigenem SMTP (FluentSMTP, WP Mail SMTP, Easy WP SMTP, «Email Delivery» von ASE, gleiche Erkennung wie `mail-status`) | über das eigene SMTP. Nur wenn dieses einen Fehler meldet, danach über die Vermittlungsstelle |
+| mit eigenem SMTP und `BW_PROTECT_RELAY_ALWAYS` | zuerst über die Vermittlungsstelle, bei Fehler über das eigene SMTP. Für Fälle, in denen Microsoft 365 auch die Mails des Kunden-SMTP zurückhält |
+
+Die Website kennt keinen Zugang zu Brevo. Sie schickt nur Mailart, Empfänger und die variablen Werte (Code, Link zum Passwort, Adressen) per HTTPS an die Vermittlungsstelle. Dort entsteht die Mail aus festen Vorlagen in vier Sprachen. Die Vermittlungsstelle nimmt nur diese Mailarten an, Links nur auf die eigene Domain, und zählt Limits pro Empfänger, pro Website und insgesamt. Der Brevo-Schlüssel liegt nur in n8n.
+
+Einrichtung pro Website, ein Token in `wp-config.php`:
+
+```
+wp config set BW_PROTECT_RELAY <token> --type=constant
+```
+
+Das Token gilt nur für die Domain der Website (ohne `www.`, so wie `home_url` sie liefert). Es wird in n8n aus der Domain und einem Master-Geheimnis berechnet (HMAC-SHA256, base64url, 43 Zeichen `A-Z a-z 0-9 - _`), das nur in n8n liegt. Ein Token aus einer Website taugt also nicht für andere Domains, und einzelne Domains lassen sich in n8n sperren. Das Token steht nie in diesem Repository, in der Datenbank oder in einer Ausgabe des Plugins. Entfernen: `wp config delete BW_PROTECT_RELAY`.
+
+Optional:
+
+```
+wp config set BW_PROTECT_RELAY_ALWAYS true --raw --type=constant
+```
+
+Login-Mails auch mit eigenem SMTP zuerst über die Vermittlungsstelle. `BW_PROTECT_RELAY_URL` ändert die Adresse der Vermittlungsstelle (nur `https://`, ungültig heisst kein Versand). Die Adresse im Plugin ist kein Geheimnis: Ohne gültiges Token verschickt sie nichts.
+
+So funktioniert es:
+
+- Das Modul `mail` kennzeichnet seine fünf Mails mit einer internen Kopfzeile, deren Wert pro Anfrage zufällig ist, und merkt sich Mailart und Werte. Eine von aussen eingeschleuste Kopfzeile gleichen Namens zählt nicht. Nach allen anderen `wp_mail`-Filtern entfernt das Modul die Kopfzeile wieder. Sie kommt nicht im Postfach an, ausser ein Plugin ersetzt `wp_mail()`, ohne den Filter `wp_mail` auszulösen.
+- Ohne eigenes SMTP schickt `relay` im Filter `pre_wp_mail` genau diese Mail an die Vermittlungsstelle. Antwortet sie mit «verschickt», sendet WordPress die Mail nicht mehr selbst.
+- Mit eigenem SMTP bleibt die Mail auf dem normalen Weg. Meldet das SMTP einen Fehler (`wp_mail_failed`, so wie WordPress und FluentSMTP es tun), geht die Mail danach über die Vermittlungsstelle.
+- Über den Ersatzweg geht eine Mail nur mit genau einem Empfänger, ohne Cc/Bcc und ohne Anhang. Fügt ein anderes Plugin Kopien hinzu (z. B. «BCC an Admin»), bleibt die Mail auf dem normalen Weg.
+
+Fallback: Antwortet die Vermittlungsstelle nicht innerhalb von 5 Sekunden oder mit einem Fehler, geht die Mail ohne eigenes SMTP auf dem normalen Weg der Website hinaus, wie ohne das Modul. Im PHP-Error-Log steht dann eine Zeile mit dem Grund (z. B. `Zeitüberschreitung`, `Antwort 401`) und dem gekürzten Empfänger (`j***@example.ch`), ohne Token und Inhalt. Nach einem Ausfall, einem abgelehnten Token oder einer gesperrten Domain pausiert das Modul 5 Minuten und nutzt in dieser Zeit direkt den normalen Weg. Lehnt die Vermittlungsstelle nur eine einzelne Mail ab (Limit erreicht, Wert ungültig), gibt es keine Pause.
+
+Grenzen:
+
+- Scheitert das eigene SMTP und geht die Mail danach über die Vermittlungsstelle, hat `wp_mail()` der Website bereits «nicht verschickt» gemeldet. Die Seite «Passwort vergessen» zeigt dann eine Fehlermeldung, obwohl die Mail ankommt.
+- Über die Vermittlungsstelle verschickte Mails stehen nicht im Log des SMTP-Plugins der Website, sondern in Brevo.
+- Ohne das Modul `mail` gibt es nichts zu kennzeichnen: Dann tut auch `relay` nichts.
+- Ein Plugin, das `wp_mail()` ersetzt, ohne die Filter `wp_mail` und `pre_wp_mail` auszulösen, umgeht das Modul.
+- Staging-Umgebungen: Kinsta kopiert `wp-config.php` mit, die Domain ist aber eine andere. Das Token passt dort nicht, die Vermittlungsstelle lehnt ab, und die Mails gehen wie ohne Modul über die Staging-Website. Ist auf der Website die Simulation von FluentSMTP an, gilt FluentSMTP als eigenes SMTP, und der Ersatzweg greift nur bei einem Fehler.
+- Multisite: Massgebend ist die Domain der jeweiligen Website. Unterseiten mit eigener Domain brauchen ein eigenes Token, sonst lehnt die Vermittlungsstelle ab.
+- Nimmt Brevo die Mail an, gilt sie als verschickt, auch wenn Brevo sie danach nicht zustellt (z. B. gesperrter Empfänger nach einem Bounce). Dann gibt es keinen Fallback. Link- und Öffnungs-Tracking von Brevo für diese Mails ausschalten, sonst zeigt der Link zum Zurücksetzen auf eine fremde Adresse.
+
+Testmail über die Vermittlungsstelle, auch bei eigenem SMTP, ohne Fallback, nur nach Absprache:
+
+```
+wp bw-protect relay-test 1
+```
+
+Schickt eine kurze Testnachricht in der Sprache des Kontos an das Konto mit der ID 1. Klappt der Versand nicht, geht keine Mail hinaus, und der Befehl nennt den Grund. Der Test beachtet keine Pause und löst keine aus. Die ID statt der Adresse, weil WP-CLI bei Kinsta das Zeichen `@` nicht annimmt.
+
 ## Uploads
 
 Das Limit gilt für alle Rollen und nur für die Mediathek: Upload-Fenster, «Datei hinzufügen», Block-Editor sowie Uploads über die REST-Schnittstelle (`/wp/v2/media`) und XML-RPC, also auch aus Apps und Fremdsystemen. Plugin- und Theme-Uploads, Importe und Formulare anderer Plugins bleiben unberührt. ASE Pro verkleinert Bilder erst nach dem Upload, das Limit greift vorher.
@@ -163,6 +221,7 @@ Zeigt in je einer Zeile:
 - `from`: Absendername und -adresse, so wie die Filter `wp_mail_from` und `wp_mail_from_name` sie liefern, ohne dass eine Mail entsteht. FluentSMTP und ASE setzen den Absender erst beim Versand, bei ihnen zeigt diese Zeile ihn nicht. Massgebend ist dann `force_from`.
 - `force_from`: pro Plugin aus `smtp`, ob es Absenderadresse und -name erzwingt («Force From»).
 - `twofa`: ob ASE Pro aktiv und dessen 2FA an ist, für welche Rollen der Code per E-Mail Pflicht ist, für welche Rollen ASE Pro ihn automatisch einschaltet («Enable the email method by default»), und ob das Modul `twofa` läuft.
+- `relay`: `aktiv` mit dem Weg der Login-Mails (ohne eigenes SMTP über die Vermittlungsstelle, als Ersatz hinter dem erkannten SMTP-Plugin oder mit `BW_PROTECT_RELAY_ALWAYS` immer), oder `aus` mit Grund (`kein Token`, `Token ungültig`, `BW_PROTECT_RELAY_URL ungültig`, `Modul aus`, `Modul mail aus`). Nach einem Fehler steht dabei, bis wann der Ersatzweg pausiert. Das Token erscheint nie. In JSON unter `relay` mit `mode` (`direkt`, `ersatz`, `immer`) und `smtp`.
 - `protect`: Version und abgeschaltete Module.
 
 Mit `--format=json` kommt dasselbe als JSON, z. B. für die Auswertung über n8n.
@@ -183,9 +242,11 @@ Der Befehl liest nur. Er verschickt nichts, ruft `wp_mail` nicht auf und schreib
 | `wp option delete bw_protect_password_start` | Frist des Moduls `password` neu starten |
 | `wp option update bw_protect_notify_email name@example.ch` | Empfänger der Meldung des Moduls `notify` statt der Administrator-Adresse, mehrere mit Komma getrennt. Der Hinweis von WordPress an die Administrator-Adresse bleibt dann bestehen. Wegen des Zeichens `@` nicht über WP-CLI bei Kinsta |
 | `wp user meta delete 12 bw_protect_password_weak` | Vermerk «Passwort erfüllt die Regeln nicht» eines Kontos löschen (hier Konto 12). Die nächste Anmeldung bewertet neu |
-| `wp option update bw_protect_disabled_modules twofa` | Ein Modul auf dieser Site abschalten (`login`, `path`, `mail`, `uploads`, `rest`, `twofa`, `access`, `password`, `notify`). Ersetzt eine vorhandene Liste. Alle wieder einschalten: `wp option delete bw_protect_disabled_modules` |
+| `wp option update bw_protect_disabled_modules twofa` | Ein Modul auf dieser Site abschalten (`login`, `path`, `mail`, `relay`, `uploads`, `rest`, `twofa`, `access`, `password`, `notify`). Ersetzt eine vorhandene Liste. Alle wieder einschalten: `wp option delete bw_protect_disabled_modules` |
 | `wp option update bw_protect_disabled_modules 'access password'` | Mehrere Module abschalten, als einfache Liste mit Leerzeichen. Funktioniert auch über WP-CLI bei Kinsta |
 | `wp option update bw_protect_disabled_modules '["uploads","twofa"]' --format=json` | Dasselbe als JSON-Liste. Wegen der Zeichen `[ " ,` nicht über WP-CLI bei Kinsta |
+| `wp config set BW_PROTECT_RELAY <token> --type=constant` | Ersatzweg für Login-Mails einschalten (Modul `relay`). Token pro Domain, siehe «Ersatzweg für Login-Mails». Ausschalten: `wp config delete BW_PROTECT_RELAY` |
+| `wp config set BW_PROTECT_RELAY_ALWAYS true --raw --type=constant` | Login-Mails auch mit eigenem SMTP zuerst über die Vermittlungsstelle. Zurück: `wp config delete BW_PROTECT_RELAY_ALWAYS` |
 | `wp plugin deactivate beyondweb-protect` | Alles aus, Login sieht wieder aus wie WordPress-Standard |
 
 Die Funktionen des Plugins lassen sich aus anderem Code nicht einzeln per `remove_filter` oder `remove_action` aushängen. Abschalten geht nur modulweise über `bw_protect_disabled_modules`.

@@ -6,7 +6,7 @@
  * Anmeldecode (2FA von ASE Pro), Passwort zuruecksetzen, neues Konto,
  * Passwort geaendert, E-Mail-Adresse geaendert.
  * Das Modul verschickt selbst nichts. Es ersetzt nur Betreff und Inhalt der Mails,
- * die ASE Pro und WordPress ohnehin versenden.
+ * die ASE Pro und WordPress ohnehin versenden, und kennzeichnet sie fuer das Modul «relay».
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -192,19 +192,141 @@ function bw_protect_mail_button( $url, $label ) {
 }
 
 /**
- * Mail als HTML kennzeichnen. Vorhandene Kopfzeilen bleiben erhalten.
+ * Kopfzeile, mit der dieses Modul seine fuenf Mails kennzeichnet. Sie dient nur der
+ * Erkennung innerhalb von WordPress und wird vor dem Versand wieder entfernt.
  */
-function bw_protect_mail_headers( $headers ) {
-	$list = array();
+function bw_protect_mail_marker() {
+	return 'X-BW-Protect';
+}
+
+/**
+ * Wert der Kopfzeile: zufaellig pro Anfrage. Nur Mails, die dieses Modul gebaut hat, tragen ihn.
+ * Eine Kopfzeile, die jemand ueber ein anderes Plugin einschleust, hat einen anderen Wert und
+ * gilt nicht als Mail dieses Moduls.
+ */
+function bw_protect_mail_token() {
+	static $token = '';
+	if ( '' === $token ) {
+		try {
+			$token = bin2hex( random_bytes( 16 ) );
+		} catch ( \Throwable $error ) {
+			$token = wp_generate_password( 32, false, false );
+		}
+	}
+	return $token;
+}
+
+/**
+ * Inhalt einer Mail fuer den zentralen Versand (Modul «relay») merken: nur Mailart und die
+ * variablen Werte, nie fertiger Text. Die Kopfzeile verweist mit einer Nummer darauf.
+ *
+ * @return int Nummer des Eintrags.
+ */
+function bw_protect_mail_payload_add( array $payload ) {
+	if ( ! isset( $GLOBALS['bw_protect_mail_payloads'] ) || ! is_array( $GLOBALS['bw_protect_mail_payloads'] ) ) {
+		$GLOBALS['bw_protect_mail_payloads'] = array();
+	}
+	$GLOBALS['bw_protect_mail_payloads'][] = $payload;
+	return count( $GLOBALS['bw_protect_mail_payloads'] ) - 1;
+}
+
+/**
+ * Mail als HTML und als Mail dieses Moduls kennzeichnen. Vorhandene Kopfzeilen bleiben erhalten.
+ *
+ * @param array $payload Mailart und Werte fuer den zentralen Versand (siehe bw_protect_mail_payload()).
+ */
+function bw_protect_mail_headers( $headers, array $payload = array() ) {
+	$list   = array();
+	$marker = strtolower( bw_protect_mail_marker() ) . ':';
 	foreach ( (array) $headers as $header ) {
 		foreach ( preg_split( '/\r\n|\r|\n/', (string) $header ) as $line ) {
-			if ( '' !== trim( $line ) && 0 !== stripos( trim( $line ), 'content-type:' ) ) {
-				$list[] = trim( $line );
+			$line = trim( $line );
+			if ( '' !== $line && 0 !== stripos( $line, 'content-type:' ) && 0 !== stripos( $line, $marker ) ) {
+				$list[] = $line;
 			}
 		}
 	}
 	$list[] = 'Content-Type: text/html; charset=UTF-8';
+	$list[] = bw_protect_mail_marker() . ': ' . bw_protect_mail_token() . ( $payload ? '.' . bw_protect_mail_payload_add( $payload ) : '' );
 	return $list;
+}
+
+/**
+ * Mailart und Werte fuer den zentralen Versand. Der Text der Mail entsteht dort aus festen
+ * Vorlagen, die Website liefert nur diese Werte.
+ */
+function bw_protect_mail_payload( $type, $lang, array $values = array() ) {
+	return array_merge(
+		array(
+			'type'      => $type,
+			'lang'      => $lang,
+			'site_name' => bw_protect_mail_site_name(),
+		),
+		$values
+	);
+}
+
+/**
+ * Fingerabdruck einer Mail aus Empfaenger, Betreff und Inhalt. Damit erkennt das Modul
+ * «relay» in pre_wp_mail genau die Mail wieder, die hier gekennzeichnet wurde.
+ */
+function bw_protect_mail_signature( array $args ) {
+	return md5(
+		serialize( // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+			array(
+				isset( $args['to'] ) ? implode( ',', array_map( 'trim', is_array( $args['to'] ) ? array_map( 'strval', $args['to'] ) : explode( ',', (string) $args['to'] ) ) ) : '',
+				isset( $args['subject'] ) ? $args['subject'] : '',
+				isset( $args['message'] ) ? $args['message'] : '',
+			)
+		)
+	);
+}
+
+add_filter( 'wp_mail', bw_protect_guard( 'bw_protect_mail_strip_marker' ), PHP_INT_MAX );
+
+/**
+ * Kennzeichen nach allen anderen Filtern entfernen, damit es nie im Postfach ankommt.
+ * War es gesetzt, merkt sich das Plugin den Fingerabdruck der Mail fuer das Modul «relay».
+ * Andere Mails laufen unveraendert durch.
+ */
+function bw_protect_mail_strip_marker( $args ) {
+	unset( $GLOBALS['bw_protect_mail_relay'] );
+	if ( ! is_array( $args ) || empty( $args['headers'] ) ) {
+		return $args;
+	}
+	$marker  = strtolower( bw_protect_mail_marker() ) . ':';
+	$lines   = array();
+	$seen    = false;
+	$payload = null;
+	foreach ( (array) $args['headers'] as $header ) {
+		foreach ( preg_split( '/\r\n|\r|\n/', (string) $header ) as $line ) {
+			if ( 0 === stripos( trim( $line ), $marker ) ) {
+				// Kopfzeile immer entfernen, als Mail dieses Moduls gilt sie nur mit dem richtigen Wert.
+				$seen  = true;
+				$value = trim( substr( trim( $line ), strlen( $marker ) ) );
+				$parts = explode( '.', $value, 2 );
+				if ( null === $payload && 2 === count( $parts ) && hash_equals( bw_protect_mail_token(), $parts[0] ) && ctype_digit( $parts[1] )
+					&& isset( $GLOBALS['bw_protect_mail_payloads'][ (int) $parts[1] ] ) ) {
+					$payload = $GLOBALS['bw_protect_mail_payloads'][ (int) $parts[1] ];
+				}
+				continue;
+			}
+			if ( '' !== trim( $line ) ) {
+				$lines[] = $line;
+			}
+		}
+	}
+	if ( ! $seen ) {
+		return $args; // Andere Mails bleiben Zeichen fuer Zeichen, wie sie sind.
+	}
+	$args['headers'] = $lines;
+	if ( is_array( $payload ) ) {
+		$GLOBALS['bw_protect_mail_relay'] = array(
+			'signature' => bw_protect_mail_signature( $args ),
+			'payload'   => $payload,
+		);
+	}
+	return $args;
 }
 
 /* -------------------------------------------------------------------------
@@ -244,23 +366,35 @@ function bw_protect_mail_code_message( $message, $token = '', $user_id = 0 ) {
 	$html = bw_protect_mail_html( $rows, $lang );
 
 	// Merken, damit genau diese Mail beim Versand als HTML gekennzeichnet wird.
-	$GLOBALS['bw_protect_mail_pending'] = md5( $html );
+	$GLOBALS['bw_protect_mail_pending'] = array(
+		'hash'    => md5( $html ),
+		'payload' => bw_protect_mail_payload(
+			'code',
+			$lang,
+			array(
+				'code'    => $token,
+				'minutes' => $minutes,
+			)
+		),
+	);
 
 	return $html;
 }
 
-add_filter( 'wp_mail', bw_protect_guard( 'bw_protect_mail_mark_html' ), 20 );
+// Sehr frueh, bevor andere Plugins den Inhalt der Mail veraendern koennen.
+add_filter( 'wp_mail', bw_protect_guard( 'bw_protect_mail_mark_html' ), -1000 );
 
 /**
- * Kennzeichnet die Code-Mail als HTML, falls der Absender das nicht selbst tut.
- * Greift nur bei der Mail, die dieses Modul unmittelbar davor erzeugt hat.
+ * Kennzeichnet die Code-Mail als HTML und als Mail dieses Moduls. Greift nur bei der Mail,
+ * die dieses Modul unmittelbar davor erzeugt hat (gleicher Inhalt).
  */
 function bw_protect_mail_mark_html( $args ) {
 	if ( empty( $GLOBALS['bw_protect_mail_pending'] ) || ! is_array( $args ) || ! isset( $args['message'] ) || ! is_string( $args['message'] ) ) {
 		return $args;
 	}
-	if ( md5( $args['message'] ) === $GLOBALS['bw_protect_mail_pending'] ) {
-		$args['headers'] = bw_protect_mail_headers( isset( $args['headers'] ) ? $args['headers'] : '' );
+	$pending = $GLOBALS['bw_protect_mail_pending'];
+	if ( is_array( $pending ) && md5( $args['message'] ) === $pending['hash'] ) {
+		$args['headers'] = bw_protect_mail_headers( isset( $args['headers'] ) ? $args['headers'] : '', $pending['payload'] );
 		unset( $GLOBALS['bw_protect_mail_pending'] );
 	}
 	return $args;
@@ -295,7 +429,7 @@ function bw_protect_mail_reset( $email, $key = '', $user_login = '', $user = nul
 
 	$email['subject'] = sprintf( $t['mail_reset_subject'], $name );
 	$email['message'] = bw_protect_mail_html( $rows, $lang );
-	$email['headers'] = bw_protect_mail_headers( isset( $email['headers'] ) ? $email['headers'] : '' );
+	$email['headers'] = bw_protect_mail_headers( isset( $email['headers'] ) ? $email['headers'] : '', bw_protect_mail_payload( 'reset', $lang, array( 'url' => $url ) ) );
 
 	return $email;
 }
@@ -331,9 +465,8 @@ function bw_protect_mail_new_user( $email, $user = null ) {
 		$url = bw_protect_mail_lang_url( $url, $locale );
 	}
 
-	$login = function_exists( 'bw_protect_login_email_only' ) && bw_protect_login_email_only()
-		? sprintf( $t['mail_new_email'], $user->user_email )
-		: sprintf( $t['mail_new_user'], $user->user_login );
+	$by_email = function_exists( 'bw_protect_login_email_only' ) && bw_protect_login_email_only();
+	$login    = $by_email ? sprintf( $t['mail_new_email'], $user->user_email ) : sprintf( $t['mail_new_user'], $user->user_login );
 
 	$rows = array(
 		bw_protect_mail_p( esc_html( sprintf( $t['mail_new_intro'], $name ) ) ),
@@ -346,7 +479,18 @@ function bw_protect_mail_new_user( $email, $user = null ) {
 	// WordPress schickt den Betreff noch durch sprintf: Prozentzeichen maskieren.
 	$email['subject'] = str_replace( '%', '%%', sprintf( $t['mail_new_subject'], $name ) );
 	$email['message'] = bw_protect_mail_html( $rows, $lang );
-	$email['headers'] = bw_protect_mail_headers( isset( $email['headers'] ) ? $email['headers'] : '' );
+	$email['headers'] = bw_protect_mail_headers(
+		isset( $email['headers'] ) ? $email['headers'] : '',
+		bw_protect_mail_payload(
+			'new',
+			$lang,
+			array(
+				'url'        => $url,
+				'login_type' => $by_email ? 'email' : 'user',
+				'login'      => $by_email ? $user->user_email : $user->user_login,
+			)
+		)
+	);
 
 	return $email;
 }
@@ -382,9 +526,14 @@ function bw_protect_mail_account_notice( $email, $user, $kind, $new_address = ''
 	}
 
 	// WordPress schickt den Betreff noch durch sprintf: Prozentzeichen maskieren.
+	$values = array( 'admin_email' => $admin );
+	if ( '' !== $new_address ) {
+		$values['new_email'] = $new_address;
+	}
+
 	$email['subject'] = str_replace( '%', '%%', sprintf( $t[ 'mail_' . $kind . '_subject' ], $name ) );
 	$email['message'] = bw_protect_mail_html( $rows, $lang );
-	$email['headers'] = bw_protect_mail_headers( isset( $email['headers'] ) ? $email['headers'] : '' );
+	$email['headers'] = bw_protect_mail_headers( isset( $email['headers'] ) ? $email['headers'] : '', bw_protect_mail_payload( $kind, $lang, $values ) );
 
 	return $email;
 }
