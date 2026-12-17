@@ -204,6 +204,8 @@ function bw_protect_texts( $lang = '' ) {
 			'mail_emc_intro'    => 'Die E-Mail-Adresse deines Kontos bei %s wurde geändert. Neue Adresse:',
 			'mail_notme_q'      => 'Du warst das nicht?',
 			'mail_notme_a'      => 'Dann melde dich bitte umgehend bei:',
+			'mail_test_subject' => 'Testnachricht von %s',
+			'mail_test_intro'   => 'Diese Nachricht prüft den Versand der Anmeldemails von %s. Du musst nichts tun.',
 			// Modul Notify: Meldung an die Administrator-Adresse.
 			'notify_subject_new' => 'Neues Team-Konto auf %s',
 			'notify_subject_role' => 'Konto mit neuen Rechten auf %s',
@@ -311,6 +313,8 @@ function bw_protect_texts( $lang = '' ) {
 			'mail_emc_intro'    => 'L’adresse e-mail de votre compte sur %s a été modifiée. Nouvelle adresse :',
 			'mail_notme_q'      => 'Ce n’était pas vous ?',
 			'mail_notme_a'      => 'Veuillez contacter sans tarder :',
+			'mail_test_subject' => 'Message de test de %s',
+			'mail_test_intro'   => 'Ce message vérifie l’envoi des e-mails de connexion de %s. Vous n’avez rien à faire.',
 			// Modul Notify: Meldung an die Administrator-Adresse.
 			'notify_subject_new' => 'Nouveau compte d’équipe sur %s',
 			'notify_subject_role' => 'Compte avec de nouveaux droits sur %s',
@@ -418,6 +422,8 @@ function bw_protect_texts( $lang = '' ) {
 			'mail_emc_intro'    => 'L’indirizzo e-mail del tuo account su %s è stato modificato. Nuovo indirizzo:',
 			'mail_notme_q'      => 'Non sei stato tu?',
 			'mail_notme_a'      => 'Contatta subito:',
+			'mail_test_subject' => 'Messaggio di prova da %s',
+			'mail_test_intro'   => 'Questo messaggio verifica l’invio delle e-mail di accesso di %s. Non devi fare nulla.',
 			// Modul Notify: Meldung an die Administrator-Adresse.
 			'notify_subject_new' => 'Nuovo account del team su %s',
 			'notify_subject_role' => 'Account con nuovi permessi su %s',
@@ -525,6 +531,8 @@ function bw_protect_texts( $lang = '' ) {
 			'mail_emc_intro'    => 'The email address of your account at %s was changed. New address:',
 			'mail_notme_q'      => 'Not you?',
 			'mail_notme_a'      => 'Then please contact:',
+			'mail_test_subject' => 'Test message from %s',
+			'mail_test_intro'   => 'This message checks the delivery of login emails from %s. There is nothing you need to do.',
 			// Modul Notify: Meldung an die Administrator-Adresse.
 			'notify_subject_new' => 'New team account on %s',
 			'notify_subject_role' => 'Account with new permissions on %s',

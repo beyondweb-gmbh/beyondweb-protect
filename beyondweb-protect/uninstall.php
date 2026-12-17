@@ -15,5 +15,8 @@ $bw_protect_time = $wpdb->esc_like( '_transient_timeout_bw_protect_login_light_'
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s", $bw_protect_like, $bw_protect_time ) );
 
+// Pause des Moduls «Relay» nach einem Fehler.
+delete_transient( 'bw_protect_relay_pause' );
+
 // Vermerk des Moduls «Password» an den Konten.
 delete_metadata( 'user', 0, 'bw_protect_password_weak', '', true );

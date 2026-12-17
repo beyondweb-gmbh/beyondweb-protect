@@ -6,7 +6,7 @@
  * Anmeldecode (2FA von ASE Pro), Passwort zuruecksetzen, neues Konto,
  * Passwort geaendert, E-Mail-Adresse geaendert.
  * Das Modul verschickt selbst nichts. Es ersetzt nur Betreff und Inhalt der Mails,
- * die ASE Pro und WordPress ohnehin versenden.
+ * die ASE Pro und WordPress ohnehin versenden, und kennzeichnet sie fuer das Modul «relay».
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -192,19 +192,80 @@ function bw_protect_mail_button( $url, $label ) {
 }
 
 /**
- * Mail als HTML kennzeichnen. Vorhandene Kopfzeilen bleiben erhalten.
+ * Kopfzeile, mit der dieses Modul seine fuenf Mails kennzeichnet. Sie dient nur der
+ * Erkennung innerhalb von WordPress und wird vor dem Versand wieder entfernt.
+ */
+function bw_protect_mail_marker() {
+	return 'X-BW-Protect';
+}
+
+/**
+ * Mail als HTML und als Mail dieses Moduls kennzeichnen. Vorhandene Kopfzeilen bleiben erhalten.
  */
 function bw_protect_mail_headers( $headers ) {
-	$list = array();
+	$list   = array();
+	$marker = strtolower( bw_protect_mail_marker() ) . ':';
 	foreach ( (array) $headers as $header ) {
 		foreach ( preg_split( '/\r\n|\r|\n/', (string) $header ) as $line ) {
-			if ( '' !== trim( $line ) && 0 !== stripos( trim( $line ), 'content-type:' ) ) {
-				$list[] = trim( $line );
+			$line = trim( $line );
+			if ( '' !== $line && 0 !== stripos( $line, 'content-type:' ) && 0 !== stripos( $line, $marker ) ) {
+				$list[] = $line;
 			}
 		}
 	}
 	$list[] = 'Content-Type: text/html; charset=UTF-8';
+	$list[] = bw_protect_mail_marker() . ': 1';
 	return $list;
+}
+
+/**
+ * Fingerabdruck einer Mail aus Empfaenger, Betreff und Inhalt. Damit erkennt das Modul
+ * «relay» in pre_wp_mail genau die Mail wieder, die hier gekennzeichnet wurde.
+ */
+function bw_protect_mail_signature( array $args ) {
+	return md5(
+		serialize( // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+			array(
+				isset( $args['to'] ) ? $args['to'] : '',
+				isset( $args['subject'] ) ? $args['subject'] : '',
+				isset( $args['message'] ) ? $args['message'] : '',
+			)
+		)
+	);
+}
+
+add_filter( 'wp_mail', bw_protect_guard( 'bw_protect_mail_strip_marker' ), PHP_INT_MAX );
+
+/**
+ * Kennzeichen nach allen anderen Filtern entfernen, damit es nie im Postfach ankommt.
+ * War es gesetzt, merkt sich das Plugin den Fingerabdruck der Mail fuer das Modul «relay».
+ * Andere Mails laufen unveraendert durch.
+ */
+function bw_protect_mail_strip_marker( $args ) {
+	unset( $GLOBALS['bw_protect_mail_relay'] );
+	if ( ! is_array( $args ) || empty( $args['headers'] ) ) {
+		return $args;
+	}
+	$marker = strtolower( bw_protect_mail_marker() ) . ':';
+	$lines  = array();
+	$found  = false;
+	foreach ( (array) $args['headers'] as $header ) {
+		foreach ( preg_split( '/\r\n|\r|\n/', (string) $header ) as $line ) {
+			if ( 0 === stripos( trim( $line ), $marker ) ) {
+				$found = true;
+				continue;
+			}
+			if ( '' !== trim( $line ) ) {
+				$lines[] = $line;
+			}
+		}
+	}
+	if ( ! $found ) {
+		return $args;
+	}
+	$args['headers']                  = $lines;
+	$GLOBALS['bw_protect_mail_relay'] = bw_protect_mail_signature( $args );
+	return $args;
 }
 
 /* -------------------------------------------------------------------------
@@ -249,11 +310,12 @@ function bw_protect_mail_code_message( $message, $token = '', $user_id = 0 ) {
 	return $html;
 }
 
-add_filter( 'wp_mail', bw_protect_guard( 'bw_protect_mail_mark_html' ), 20 );
+// Sehr frueh, bevor andere Plugins den Inhalt der Mail veraendern koennen.
+add_filter( 'wp_mail', bw_protect_guard( 'bw_protect_mail_mark_html' ), -1000 );
 
 /**
- * Kennzeichnet die Code-Mail als HTML, falls der Absender das nicht selbst tut.
- * Greift nur bei der Mail, die dieses Modul unmittelbar davor erzeugt hat.
+ * Kennzeichnet die Code-Mail als HTML und als Mail dieses Moduls. Greift nur bei der Mail,
+ * die dieses Modul unmittelbar davor erzeugt hat (gleicher Inhalt).
  */
 function bw_protect_mail_mark_html( $args ) {
 	if ( empty( $GLOBALS['bw_protect_mail_pending'] ) || ! is_array( $args ) || ! isset( $args['message'] ) || ! is_string( $args['message'] ) ) {
