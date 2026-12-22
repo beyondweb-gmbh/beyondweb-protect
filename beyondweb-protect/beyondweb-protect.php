@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       Beyondweb Protect
  * Plugin URI:        https://www.beyondweb.ch
- * Description:       Standards fuer Websites, die Beyondweb technisch betreut. Module: Login, Path, Mail, Uploads, REST, TwoFA, Access, Password, Notify.
- * Version:           1.0.12
+ * Description:       Standards fuer Websites, die Beyondweb technisch betreut. Module: Login, Path, Mail, Relay, Uploads, REST, TwoFA, Access, Password, Notify.
+ * Version:           1.1.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            Beyondweb GmbH
@@ -18,7 +18,7 @@ if ( defined( 'BW_PROTECT_VERSION' ) ) {
 	return; // Schon geladen.
 }
 
-define( 'BW_PROTECT_VERSION', '1.0.12' );
+define( 'BW_PROTECT_VERSION', '1.1.0' );
 define( 'BW_PROTECT_LOGO_DEFAULT', 'auto' );
 define( 'BW_PROTECT_DIR', __DIR__ );
 
@@ -111,6 +111,7 @@ function bw_protect_is_team( $user = null ) {
  *
  * login    Login-Seite: Design, Logo, Sprachwahl, eigene Texte
  * mail     Mails zu Anmeldecode, Passwort zuruecksetzen, neuem Konto, geaendertem Passwort und geaenderter Adresse
+ * relay    Ersatzweg fuer diese fuenf Mails ueber die Vermittlungsstelle (nur mit BW_PROTECT_RELAY in wp-config.php)
  * uploads  Groessenlimit fuer Uploads in die Mediathek
  * rest     Benutzerliste der REST-Schnittstelle nur fuer angemeldete Team-Konten
  * path     Login-Pfad von ASE Pro vor dem Auslesen schuetzen
@@ -131,7 +132,7 @@ function bw_protect_disabled_modules() {
 	return (array) $disabled;
 }
 
-$bw_protect_modules  = array( 'texts', 'login', 'path', 'mail', 'uploads', 'rest', 'twofa', 'access', 'password', 'notify' ); // texts = gemeinsame Texte, immer zuerst.
+$bw_protect_modules  = array( 'texts', 'login', 'path', 'mail', 'relay', 'uploads', 'rest', 'twofa', 'access', 'password', 'notify' ); // texts = gemeinsame Texte, immer zuerst.
 $bw_protect_disabled = bw_protect_disabled_modules();
 
 foreach ( $bw_protect_modules as $bw_protect_module ) {
@@ -155,7 +156,7 @@ foreach ( $bw_protect_modules as $bw_protect_module ) {
 }
 
 /**
- * WP-CLI-Befehl «wp bw-protect mail-status» (nur lesend). Laedt unabhaengig von
+ * WP-CLI-Befehle «wp bw-protect mail-status» (nur lesend) und «relay-test». Laedt unabhaengig von
  * bw_protect_disabled_modules, weil er gerade auch bei abgeschalteten Modulen Auskunft gibt.
  */
 if ( defined( 'WP_CLI' ) && WP_CLI && is_readable( BW_PROTECT_DIR . '/inc/cli.php' ) ) {
