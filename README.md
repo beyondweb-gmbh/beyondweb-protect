@@ -1,6 +1,6 @@
 # Beyondweb Protect
 
-WordPress-Plugin für Websites, die Beyondweb technisch betreut. Zehn Module:
+WordPress-Plugin für Websites, die Beyondweb technisch betreut. Elf Module:
 
 | Modul | Was es macht |
 |---|---|
@@ -14,8 +14,9 @@ WordPress-Plugin für Websites, die Beyondweb technisch betreut. Zehn Module:
 | `access` | Team-Konten melden sich nur über die Login-Seite an. Über Anmeldeformulare der Website (WooCommerce «Mein Konto», Login-Fenster des Themes, Login-Widgets) kommen sie nicht hinein. Kundenkonten sind nicht betroffen |
 | `password` | Frist für Team-Konten, deren Passwort die Passwortregeln von ASE Pro nicht erfüllt: Hinweis im Backend, nach 90 Tagen ist ein neues Passwort Pflicht |
 | `notify` | Meldung per Mail an die Administrator-Adresse der Website, wenn ein Team-Konto entsteht oder ein bestehendes Konto Team-Rechte erhält |
+| `update` | Bietet neue Versionen aus den Releases auf GitHub als Update an (Backend, MyKinsta, `wp plugin update`) und prüft vor der Installation die Prüfsumme |
 
-Das Plugin hat keine Einstellungsseite und keine eigenen REST- oder AJAX-Endpunkte. Es ersetzt Betreff und Inhalt der Mails, die ASE Pro und WordPress ohnehin versenden. Eine einzige Mail verschickt es selbst: die Meldung des Moduls `notify` an die Administrator-Adresse der Website. Eine Verbindung nach aussen baut es nur mit dem Modul `relay` auf, und nur wenn dessen Konstante gesetzt ist: per HTTPS zur Vermittlungsstelle für Login-Mails. Die Sicherheitseinstellungen selbst bleiben in ASE Pro.
+Das Plugin hat keine Einstellungsseite und keine eigenen REST- oder AJAX-Endpunkte. Es ersetzt Betreff und Inhalt der Mails, die ASE Pro und WordPress ohnehin versenden. Eine einzige Mail verschickt es selbst: die Meldung des Moduls `notify` an die Administrator-Adresse der Website. Verbindungen nach aussen baut es nur mit zwei Modulen auf: `update` liest bei der Update-Prüfung von WordPress die Datei `update.json` des neuesten Release auf GitHub, und `relay` schickt Login-Mails per HTTPS an die Vermittlungsstelle, nur wenn dessen Konstante gesetzt ist. Die Sicherheitseinstellungen selbst bleiben in ASE Pro.
 
 ## Installation und Update (WP-CLI, z. B. über Kinsta)
 
@@ -24,6 +25,17 @@ wp plugin install https://github.com/beyondweb-gmbh/beyondweb-protect/releases/d
 ```
 
 Derselbe Befehl aktualisiert eine bestehende Installation. Zurück auf eine ältere Version: denselben Befehl mit der älteren Versionsnummer.
+
+Ab Version 1.2.0 findet WordPress neue Versionen selbst (Modul `update`). Sie erscheinen wie jedes andere Plugin-Update im Backend, in MyKinsta und bei `wp plugin update beyondweb-protect`, und lassen sich dort für mehrere Websites auf einmal einspielen. Websites mit einer älteren Version brauchen den Befehl oben einmal.
+
+So funktioniert es:
+
+- Bei der Update-Prüfung von WordPress (zweimal am Tag oder bei «Erneut prüfen») liest das Modul `update.json` aus dem neuesten Release: Version, SHA-256 der ZIP und ob die Version automatisch installiert wird. Das Ergebnis bleibt eine Stunde gespeichert, nach einem Fehler 15 Minuten.
+- Die Adresse der ZIP setzt das Modul selbst aus der Version zusammen, immer im Release dieses Repositorys. `update.json` kann keine andere Adresse vorgeben.
+- Vor dem Einspielen der neuesten Version lädt das Modul die ZIP selbst und vergleicht die Prüfsumme. Weicht sie ab, bricht WordPress das Update ab, und die bisherige Version bleibt. Ältere Versionen per Adresse (Rückweg) laufen ohne diese Prüfung.
+- Wurde das Release mit «automatisch» angelegt, installiert WordPress es mit seinen automatischen Updates innert etwa 12 Stunden selbst. WordPress nimmt ein automatisches Update zurück, wenn die Website danach nicht mehr lädt. Ohne «automatisch» erscheint die Version nur als verfügbares Update.
+- Ist GitHub nicht erreichbar, erscheint kein Update und im PHP-Error-Log steht ein Eintrag mit dem Grund. Die Website läuft unverändert weiter.
+- Abschalten pro Website: `wp option update bw_protect_disabled_modules update`. Dann erscheinen keine Updates mehr, der Befehl oben funktioniert weiterhin.
 
 Kinsta erlaubt in WP-CLI-Befehlen nur Buchstaben, Zahlen, Leerzeichen, einfache Anführungszeichen und `_ - . / : =`. Release-Links erfüllen das, Links mit `?`, `&` oder `%` nicht.
 
@@ -254,6 +266,6 @@ Die Funktionen des Plugins lassen sich aus anderem Code nicht einzeln per `remov
 ## Neue Version veröffentlichen
 
 1. Version an zwei Stellen in `beyondweb-protect/beyondweb-protect.php` erhöhen, `CHANGELOG.md` ergänzen.
-2. Auf GitHub: Actions, links «Release» wählen, «Run workflow», Version eingeben (z. B. `1.0.12`).
-3. Die Action prüft Version und PHP-Syntax, baut die ZIP und legt das Release `v<version>` mit SHA-256-Prüfsumme an.
-4. Zuerst auf einer Site installieren und die Anmeldung testen, danach gestaffelt ausrollen.
+2. Auf GitHub: Actions, links «Release» wählen, «Run workflow», Version eingeben (z. B. `1.0.12`). «automatisch» nur anhaken, wenn alle Websites die Version ohne weiteren Klick installieren sollen.
+3. Die Action prüft Version und PHP-Syntax, baut die ZIP und legt das Release `v<version>` mit SHA-256-Prüfsumme und `update.json` an. Ab diesem Moment sehen die Websites mit 1.2.0 oder neuer das Update, spätestens nach der nächsten Update-Prüfung von WordPress.
+4. Empfehlung: Release zuerst ohne «automatisch» anlegen, auf einer Website einspielen und die Anmeldung testen. Danach in MyKinsta für alle Websites einspielen. Ein Release lässt sich nicht nachträglich auf «automatisch» stellen, dafür braucht es eine neue Version.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+- Neues Modul `update`: WordPress findet neue Versionen von Beyondweb Protect selbst. Das Modul liest bei der Update-Prüfung von WordPress die Datei `update.json` aus dem neuesten Release auf GitHub. Updates erscheinen danach wie bei anderen Plugins im Backend, in MyKinsta und bei `wp plugin update`, auch für mehrere Websites auf einmal.
+- Die Adresse der ZIP setzt das Modul aus der Version selbst zusammen, immer im Release dieses Repositorys. Vor dem Einspielen der neuesten Version prüft es die SHA-256-Prüfsumme aus `update.json` und bricht bei einer Abweichung ab.
+- Releases lassen sich mit «automatisch» anlegen: Dann installieren die Websites die Version mit den automatischen Updates von WordPress selbst, innert etwa 12 Stunden. Ohne diese Angabe erscheint die Version nur als verfügbares Update.
+- Release-Action und `bin/build.sh` legen zusätzlich `update.json` an (Version, Prüfsumme, automatisch ja/nein, minimale WordPress- und PHP-Version).
+- Vor dem Update beachten: Websites mit 1.1.0 oder älter brauchen 1.2.0 einmal per WP-CLI. Erst ab 1.2.0 holen sie Updates selbst. Abschalten pro Website: `bw_protect_disabled_modules update`.
+
 ## 1.1.0
 - Neues Modul `relay`: Ersatzweg für die fünf Login-Mails des Moduls `mail` (Anmeldecode, Passwort zurücksetzen, neues Konto, Passwort geändert, E-Mail-Adresse geändert) über eine Vermittlungsstelle von Beyondweb (n8n, Versand über Brevo mit `wp@notify.beyondweb.ch`). Grund: Microsoft 365 hielt Login-Mails von Kundenwebsites zurück. Alle anderen Mails der Website laufen nie über diesen Weg.
 - Ohne eigenes SMTP gehen die Login-Mails über die Vermittlungsstelle, mit eigenem SMTP (FluentSMTP, WP Mail SMTP, Easy WP SMTP, «Email Delivery» von ASE) weiter über dieses und nur bei dessen Fehler über die Vermittlungsstelle. Mit `BW_PROTECT_RELAY_ALWAYS` gehen sie auch bei eigenem SMTP zuerst über die Vermittlungsstelle.

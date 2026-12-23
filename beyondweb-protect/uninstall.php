@@ -18,5 +18,8 @@ $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LI
 // Pause des Moduls «Relay» nach einem Fehler.
 delete_transient( 'bw_protect_relay_pause' );
 
+// Angaben zum neuesten Release (Modul «Update»).
+delete_site_transient( 'bw_protect_update_info' );
+
 // Vermerk des Moduls «Password» an den Konten.
 delete_metadata( 'user', 0, 'bw_protect_password_weak', '', true );
