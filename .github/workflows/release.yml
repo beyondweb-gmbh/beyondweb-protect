@@ -1,6 +1,8 @@
 # Baut die ZIP aus dem Stand von main, prueft Version und PHP-Syntax und legt
-# das Release v<version> samt SHA-256-Pruefsumme an (der Tag entsteht dabei).
+# das Release v<version> samt SHA-256-Pruefsumme und update.json an (der Tag entsteht dabei).
 # Start: Actions > Release > Run workflow, Version eingeben.
+# Ab 1.2.0 sehen alle Websites das neue Release als Update (Modul «update»).
+# «automatisch» angehakt: Die Websites installieren es innert etwa 12 Stunden selbst.
 # Bewusst ohne Aktionen von Dritten (nur actions/checkout von GitHub selbst),
 # auf einen festen Commit gepinnt: Ein verschobener Tag aendert den Ablauf nicht.
 name: Release
@@ -12,6 +14,11 @@ on:
         description: 'Version wie im Plugin-Kopf, z. B. 1.0.3'
         required: true
         type: string
+      automatisch:
+        description: 'Websites installieren die Version selbst (sonst nur als Update angeboten)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -28,6 +35,7 @@ jobs:
       - name: ZIP bauen und pruefen
         env:
           VERSION: ${{ inputs.version }}
+          AUTO: ${{ inputs.automatisch }}
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Ungueltige Version: $VERSION"; exit 1; }
           bash bin/build.sh "$VERSION"
@@ -36,8 +44,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
+          AUTO: ${{ inputs.automatisch }}
         run: |
           gh release create "v$VERSION" dist/* \
             --target "$GITHUB_SHA" \
             --title "Beyondweb Protect $VERSION" \
-            --notes "Siehe CHANGELOG.md. SHA-256 der ZIP: $(cut -d' ' -f1 dist/*.sha256)"
+            --notes "Siehe CHANGELOG.md. SHA-256 der ZIP: $(cut -d' ' -f1 dist/*.sha256). Automatisch installieren: $AUTO"

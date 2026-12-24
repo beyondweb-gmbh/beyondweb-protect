@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       Beyondweb Protect
  * Plugin URI:        https://www.beyondweb.ch
- * Description:       Standards fuer Websites, die Beyondweb technisch betreut. Module: Login, Path, Mail, Relay, Uploads, REST, TwoFA, Access, Password, Notify.
- * Version:           1.1.0
+ * Description:       Standards fuer Websites, die Beyondweb technisch betreut. Module: Login, Path, Mail, Relay, Uploads, REST, TwoFA, Access, Password, Notify, Update.
+ * Version:           1.2.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            Beyondweb GmbH
@@ -18,7 +18,7 @@ if ( defined( 'BW_PROTECT_VERSION' ) ) {
 	return; // Schon geladen.
 }
 
-define( 'BW_PROTECT_VERSION', '1.1.0' );
+define( 'BW_PROTECT_VERSION', '1.2.0' );
 define( 'BW_PROTECT_LOGO_DEFAULT', 'auto' );
 define( 'BW_PROTECT_DIR', __DIR__ );
 
@@ -111,7 +111,7 @@ function bw_protect_is_team( $user = null ) {
  *
  * login    Login-Seite: Design, Logo, Sprachwahl, eigene Texte
  * mail     Mails zu Anmeldecode, Passwort zuruecksetzen, neuem Konto, geaendertem Passwort und geaenderter Adresse
- * relay    Ersatzweg fuer diese fuenf Mails ueber die Vermittlungsstelle (nur mit BW_PROTECT_RELAY in wp-config.php)
+ * relay    Ersatzweg fuer diese fuenf Mails ueber die Vermittlungsstelle (Website meldet sich selbst an)
  * uploads  Groessenlimit fuer Uploads in die Mediathek
  * rest     Benutzerliste der REST-Schnittstelle nur fuer angemeldete Team-Konten
  * path     Login-Pfad von ASE Pro vor dem Auslesen schuetzen
@@ -119,6 +119,7 @@ function bw_protect_is_team( $user = null ) {
  * access   Team-Konten melden sich nur ueber die Login-Seite an, nicht ueber Formulare der Website
  * password Frist fuer Team-Konten, deren Passwort die Passwortregeln von ASE Pro nicht erfuellt
  * notify   Meldung an die Administrator-Adresse, wenn ein Team-Konto entsteht oder ein Konto Team-Rechte erhaelt
+ * update   Neue Versionen aus den Releases auf GitHub als Update anbieten, mit Pruefsumme
  *
  * Ein Fehler in einem Modul darf die Website nicht blockieren:
  * Das Modul wird uebersprungen und der Fehler ins Log geschrieben.
@@ -132,7 +133,7 @@ function bw_protect_disabled_modules() {
 	return (array) $disabled;
 }
 
-$bw_protect_modules  = array( 'texts', 'login', 'path', 'mail', 'relay', 'uploads', 'rest', 'twofa', 'access', 'password', 'notify' ); // texts = gemeinsame Texte, immer zuerst.
+$bw_protect_modules  = array( 'texts', 'login', 'path', 'mail', 'relay', 'uploads', 'rest', 'twofa', 'access', 'password', 'notify', 'update' ); // texts = gemeinsame Texte, immer zuerst.
 $bw_protect_disabled = bw_protect_disabled_modules();
 
 foreach ( $bw_protect_modules as $bw_protect_module ) {
