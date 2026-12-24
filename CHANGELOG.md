@@ -5,6 +5,11 @@
 - Die Adresse der ZIP setzt das Modul aus der Version selbst zusammen, immer im Release dieses Repositorys. Vor dem Einspielen der neuesten Version prüft es die SHA-256-Prüfsumme aus `update.json` und bricht bei einer Abweichung ab.
 - Releases lassen sich mit «automatisch» anlegen: Dann installieren die Websites die Version mit den automatischen Updates von WordPress selbst, innert etwa 12 Stunden. Ohne diese Angabe erscheint die Version nur als verfügbares Update.
 - Release-Action und `bin/build.sh` legen zusätzlich `update.json` an (Version, Prüfsumme, automatisch ja/nein, minimale WordPress- und PHP-Version).
+- Modul `relay`: Die Website meldet sich selbst bei der Vermittlungsstelle an, ein Token pro Website in `wp-config.php` ist nicht mehr nötig. Ohne Token plant das Modul in der Produktivumgebung eine Anmeldung per WP-Cron. Die Vermittlungsstelle prüft die Domain gegen das Site-Register von Beyondweb und schickt das Token per Rückruf an `admin-ajax.php` genau dieser Domain. Die Website speichert es nur, wenn der Zufallswert der laufenden Anmeldung passt (Option `bw_protect_relay_token`). Neuer AJAX-Endpunkt `bw_protect_relay_token` dafür, auch ohne Anmeldung erreichbar, ohne laufende Anmeldung immer 403.
+- Scheitert die Anmeldung, folgen weitere Versuche nach 1, 2, 4, 8, 16 und danach alle 24 Stunden. Lehnt die Vermittlungsstelle das Token ab (`401 token`), löscht die Website es und meldet sich neu an.
+- Neuer WP-CLI-Befehl `wp bw-protect relay-enroll` (mit `--neu`): meldet die Website sofort an. Verschickt keine Mail und gibt das Token nie aus.
+- `mail-status`: Zeile `relay` nennt neu «noch nicht angemeldet» mit dem nächsten Anmeldeversuch oder «keine Produktivumgebung» und weist auf eine verbliebene Konstante `BW_PROTECT_RELAY` hin. Die Liste der Module enthält neu `update`.
+- Die Konstante `BW_PROTECT_RELAY` aus 1.1.0 wird nicht mehr verwendet. Nach dem Update entfernen: `wp config delete BW_PROTECT_RELAY`.
 - Vor dem Update beachten: Websites mit 1.1.0 oder älter brauchen 1.2.0 einmal per WP-CLI. Erst ab 1.2.0 holen sie Updates selbst. Abschalten pro Website: `bw_protect_disabled_modules update`.
 
 ## 1.1.0

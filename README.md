@@ -7,7 +7,7 @@ WordPress-Plugin für Websites, die Beyondweb technisch betreut. Elf Module:
 | `login` | Einheitliche Login-Seite samt «Neues Passwort» und Anmeldefenster bei abgelaufener Sitzung, Kundenlogo automatisch, eigene Texte und die Meldungen von ASE Pro in Deutsch, Französisch, Italienisch und Englisch, Sprachwahl auf mehrsprachigen Websites |
 | `path` | Schützt den eigenen Login-Pfad von ASE Pro («Change Login URL») vor dem Auslesen |
 | `mail` | Schlichte Mails ohne Farben und Bilder für Anmeldecode (2FA von ASE Pro), Passwort zurücksetzen, neues Konto, Passwort geändert und E-Mail-Adresse geändert |
-| `relay` | Ersatzweg für diese fünf Mails über die Vermittlungsstelle von Beyondweb: ohne eigenes SMTP immer, mit eigenem SMTP nur bei dessen Fehler. Nur aktiv, wenn die Konstante `BW_PROTECT_RELAY` in `wp-config.php` steht |
+| `relay` | Ersatzweg für diese fünf Mails über die Vermittlungsstelle von Beyondweb: ohne eigenes SMTP immer, mit eigenem SMTP nur bei dessen Fehler. Die Website meldet sich dafür selbst an, ohne Schlüssel pro Website |
 | `uploads` | Grössenlimit für Uploads in die Mediathek: Bilder 2 MB, alle anderen Dateien 10 MB, mit verständlicher Fehlermeldung |
 | `rest` | Benutzerliste der REST-Schnittstelle nur für angemeldete Team-Konten. Jedes angemeldete Konto erreicht weiterhin sein eigenes |
 | `twofa` | Schaltet den Anmeldecode per E-Mail (2FA von ASE Pro) schon bei der ersten Anmeldung ein, statt erst beim Öffnen des Profils |
@@ -16,7 +16,7 @@ WordPress-Plugin für Websites, die Beyondweb technisch betreut. Elf Module:
 | `notify` | Meldung per Mail an die Administrator-Adresse der Website, wenn ein Team-Konto entsteht oder ein bestehendes Konto Team-Rechte erhält |
 | `update` | Bietet neue Versionen aus den Releases auf GitHub als Update an (Backend, MyKinsta, `wp plugin update`) und prüft vor der Installation die Prüfsumme |
 
-Das Plugin hat keine Einstellungsseite und keine eigenen REST- oder AJAX-Endpunkte. Es ersetzt Betreff und Inhalt der Mails, die ASE Pro und WordPress ohnehin versenden. Eine einzige Mail verschickt es selbst: die Meldung des Moduls `notify` an die Administrator-Adresse der Website. Verbindungen nach aussen baut es nur mit zwei Modulen auf: `update` liest bei der Update-Prüfung von WordPress die Datei `update.json` des neuesten Release auf GitHub, und `relay` schickt Login-Mails per HTTPS an die Vermittlungsstelle, nur wenn dessen Konstante gesetzt ist. Die Sicherheitseinstellungen selbst bleiben in ASE Pro.
+Das Plugin hat keine Einstellungsseite und keine eigenen REST-Endpunkte. Einen einzigen AJAX-Endpunkt hat das Modul `relay` für den Rückruf bei der Anmeldung, siehe «Ersatzweg für Login-Mails». Es ersetzt Betreff und Inhalt der Mails, die ASE Pro und WordPress ohnehin versenden. Eine einzige Mail verschickt es selbst: die Meldung des Moduls `notify` an die Administrator-Adresse der Website. Verbindungen nach aussen baut es nur mit zwei Modulen auf: `update` liest bei der Update-Prüfung von WordPress die Datei `update.json` des neuesten Release auf GitHub, und `relay` meldet die Website bei der Vermittlungsstelle an und schickt Login-Mails per HTTPS dorthin. Die Sicherheitseinstellungen selbst bleiben in ASE Pro.
 
 ## Installation und Update (WP-CLI, z. B. über Kinsta)
 
@@ -172,13 +172,24 @@ Wann der Ersatzweg greift:
 
 Die Website kennt keinen Zugang zu Brevo. Sie schickt nur Mailart, Empfänger und die variablen Werte (Code, Link zum Passwort, Adressen) per HTTPS an die Vermittlungsstelle. Dort entsteht die Mail aus festen Vorlagen in vier Sprachen. Die Vermittlungsstelle nimmt nur diese Mailarten an, Links nur auf die eigene Domain, und zählt Limits pro Empfänger, pro Website und insgesamt. Der Brevo-Schlüssel liegt nur in n8n.
 
-Einrichtung pro Website, ein Token in `wp-config.php`:
+Einrichtung: keine. Die Website meldet sich selbst bei der Vermittlungsstelle an:
+
+1. Ohne gespeichertes Token plant das Modul eine Anmeldung per WP-Cron ein, nur in der Produktivumgebung (`wp_get_environment_type()` ist `production`). Staging- und Entwicklungsumgebungen melden sich nie an.
+2. Die Website schickt ihre Domain (ohne `www.`, so wie `home_url` sie liefert), die Adresse ihrer `admin-ajax.php` und einen Zufallswert an die Vermittlungsstelle. Den Zufallswert merkt sie sich für höchstens 5 Minuten, nur als Hash.
+3. Die Vermittlungsstelle prüft die Domain gegen das Site-Register von Beyondweb (nur Live-Websites, die das Monitoring kürzlich gesehen hat) und ihre Sperrliste. Passt alles, ruft sie `admin-ajax.php` genau dieser Domain auf (nur `https://`) und übergibt das Token zusammen mit dem Zufallswert.
+4. Die Website speichert das Token nur, wenn der Zufallswert zur laufenden Anmeldung passt (Option `bw_protect_relay_token`). Ein Aufruf ohne laufende Anmeldung oder mit falschem Wert wird mit 403 abgelehnt.
+
+Das Token gilt nur für die Domain der Website. n8n berechnet es aus der Domain und einem Master-Geheimnis (HMAC-SHA256, base64url, 43 Zeichen `A-Z a-z 0-9 - _`), das nur in n8n liegt. Weil das Token nur an die Domain selbst geht, bekommt es niemand, der die Anmeldung im Namen einer fremden Domain auslöst. Ein Token aus einer Website taugt nicht für andere Domains, und einzelne Domains lassen sich in n8n sperren. Das Token steht nie in diesem Repository, im Log oder in einer Ausgabe des Plugins. In der Datenbank steht es, wie andere Zugänge von Plugins auch: Wer die Datenbank lesen kann, kann damit Login-Mails dieser Domain auslösen, mehr nicht.
+
+Scheitert die Anmeldung (Vermittlungsstelle nicht erreichbar, Domain nicht im Register, Rückruf blockiert), versucht es die Website nach 1, 2, 4, 8, 16 und danach alle 24 Stunden wieder, mit einer Zeile im PHP-Error-Log. Lehnt die Vermittlungsstelle ein gespeichertes Token ab (z. B. nach einem neuen Master-Geheimnis), löscht die Website es und meldet sich neu an. Sofort anmelden statt auf WP-Cron zu warten:
 
 ```
-wp config set BW_PROTECT_RELAY <token> --type=constant
+wp bw-protect relay-enroll
 ```
 
-Das Token gilt nur für die Domain der Website (ohne `www.`, so wie `home_url` sie liefert). Es wird in n8n aus der Domain und einem Master-Geheimnis berechnet (HMAC-SHA256, base64url, 43 Zeichen `A-Z a-z 0-9 - _`), das nur in n8n liegt. Ein Token aus einer Website taugt also nicht für andere Domains, und einzelne Domains lassen sich in n8n sperren. Das Token steht nie in diesem Repository, in der Datenbank oder in einer Ausgabe des Plugins. Entfernen: `wp config delete BW_PROTECT_RELAY`.
+Mit `--neu` meldet sich die Website auch an, wenn schon ein Token gespeichert ist. Der Befehl verschickt keine Mail.
+
+Die Konstante `BW_PROTECT_RELAY` aus Version 1.1.0 wird nicht mehr verwendet. `mail-status` weist darauf hin, solange sie in `wp-config.php` steht. Entfernen: `wp config delete BW_PROTECT_RELAY`.
 
 Optional:
 
@@ -186,7 +197,7 @@ Optional:
 wp config set BW_PROTECT_RELAY_ALWAYS true --raw --type=constant
 ```
 
-Login-Mails auch mit eigenem SMTP zuerst über die Vermittlungsstelle. `BW_PROTECT_RELAY_URL` ändert die Adresse der Vermittlungsstelle (nur `https://`, ungültig heisst kein Versand). Die Adresse im Plugin ist kein Geheimnis: Ohne gültiges Token verschickt sie nichts.
+Login-Mails auch mit eigenem SMTP zuerst über die Vermittlungsstelle. `BW_PROTECT_RELAY_URL` ändert die Adresse der Vermittlungsstelle (nur `https://`, ungültig heisst kein Versand). Die Adresse der Anmeldung leitet sich daraus ab (`…/protect-enroll` statt `…/protect-login-mail`). Die Adressen im Plugin sind kein Geheimnis: Ohne gültiges Token verschickt die Vermittlungsstelle nichts, und das Token geht nur an die Domain selbst.
 
 So funktioniert es:
 
@@ -203,8 +214,9 @@ Grenzen:
 - Über die Vermittlungsstelle verschickte Mails stehen nicht im Log des SMTP-Plugins der Website, sondern in Brevo.
 - Ohne das Modul `mail` gibt es nichts zu kennzeichnen: Dann tut auch `relay` nichts.
 - Ein Plugin, das `wp_mail()` ersetzt, ohne die Filter `wp_mail` und `pre_wp_mail` auszulösen, umgeht das Modul.
-- Staging-Umgebungen: Kinsta kopiert `wp-config.php` mit, die Domain ist aber eine andere. Das Token passt dort nicht, die Vermittlungsstelle lehnt ab, und die Mails gehen wie ohne Modul über die Staging-Website. Ist auf der Website die Simulation von FluentSMTP an, gilt FluentSMTP als eigenes SMTP, und der Ersatzweg greift nur bei einem Fehler.
-- Multisite: Massgebend ist die Domain der jeweiligen Website. Unterseiten mit eigener Domain brauchen ein eigenes Token, sonst lehnt die Vermittlungsstelle ab.
+- Staging-Umgebungen: Kinsta kopiert die Datenbank mit dem Token mit, die Domain ist aber eine andere. Das Token passt dort nicht, die Vermittlungsstelle lehnt ab, die Staging-Website löscht es, und die Mails gehen wie ohne Modul über die Staging-Website. Eine Staging-Website mit Umgebung `production` versucht sich anzumelden und wird abgelehnt, weil ihre Domain nicht als Live-Website im Register steht. Ist auf der Website die Simulation von FluentSMTP an, gilt FluentSMTP als eigenes SMTP, und der Ersatzweg greift nur bei einem Fehler.
+- Multisite: Massgebend ist die Domain der jeweiligen Website. Jede Website des Netzwerks meldet sich mit ihrer Domain an, die dafür im Register stehen muss.
+- Die Anmeldung braucht WP-Cron (oder den Befehl `relay-enroll`) und einen von aussen erreichbaren `admin-ajax.php`. Blockiert eine Firewall oder ein Plugin `admin-ajax.php` für nicht angemeldete Besucher, scheitert die Anmeldung, und die Login-Mails gehen wie ohne Modul über die Website.
 - Nimmt Brevo die Mail an, gilt sie als verschickt, auch wenn Brevo sie danach nicht zustellt (z. B. gesperrter Empfänger nach einem Bounce). Dann gibt es keinen Fallback. Link- und Öffnungs-Tracking von Brevo für diese Mails ausschalten, sonst zeigt der Link zum Zurücksetzen auf eine fremde Adresse.
 
 Testmail über die Vermittlungsstelle, auch bei eigenem SMTP, ohne Fallback, nur nach Absprache:
@@ -233,12 +245,12 @@ Zeigt in je einer Zeile:
 - `from`: Absendername und -adresse, so wie die Filter `wp_mail_from` und `wp_mail_from_name` sie liefern, ohne dass eine Mail entsteht. FluentSMTP und ASE setzen den Absender erst beim Versand, bei ihnen zeigt diese Zeile ihn nicht. Massgebend ist dann `force_from`.
 - `force_from`: pro Plugin aus `smtp`, ob es Absenderadresse und -name erzwingt («Force From»).
 - `twofa`: ob ASE Pro aktiv und dessen 2FA an ist, für welche Rollen der Code per E-Mail Pflicht ist, für welche Rollen ASE Pro ihn automatisch einschaltet («Enable the email method by default»), und ob das Modul `twofa` läuft.
-- `relay`: `aktiv` mit dem Weg der Login-Mails (ohne eigenes SMTP über die Vermittlungsstelle, als Ersatz hinter dem erkannten SMTP-Plugin oder mit `BW_PROTECT_RELAY_ALWAYS` immer), oder `aus` mit Grund (`kein Token`, `Token ungültig`, `BW_PROTECT_RELAY_URL ungültig`, `Modul aus`, `Modul mail aus`). Nach einem Fehler steht dabei, bis wann der Ersatzweg pausiert. Das Token erscheint nie. In JSON unter `relay` mit `mode` (`direkt`, `ersatz`, `immer`) und `smtp`.
+- `relay`: `aktiv` mit dem Weg der Login-Mails (ohne eigenes SMTP über die Vermittlungsstelle, als Ersatz hinter dem erkannten SMTP-Plugin oder mit `BW_PROTECT_RELAY_ALWAYS` immer), oder `aus` mit Grund (`noch nicht angemeldet` mit dem nächsten Anmeldeversuch, `keine Produktivumgebung, keine Anmeldung`, `Token ungültig`, `BW_PROTECT_RELAY_URL ungültig`, `Modul aus`, `Modul mail aus`). Steht noch die alte Konstante `BW_PROTECT_RELAY` in `wp-config.php`, folgt ein Hinweis zum Entfernen. Nach einem Fehler steht dabei, bis wann der Ersatzweg pausiert. Das Token erscheint nie. In JSON unter `relay` mit `mode` (`direkt`, `ersatz`, `immer`) und `smtp`.
 - `protect`: Version und abgeschaltete Module.
 
 Mit `--format=json` kommt dasselbe als JSON, z. B. für die Auswertung über n8n.
 
-Der Befehl liest nur. Er verschickt nichts, ruft `wp_mail` nicht auf und schreibt nichts in die Datenbank. Server, Benutzernamen und Passwörter der SMTP-Verbindungen, API-Schlüssel und den Login-Pfad gibt er nie aus, auch nicht mit `--debug`. Er läuft auch, wenn Module über `bw_protect_disabled_modules` abgeschaltet sind, und erfüllt die Zeichenregeln von WP-CLI bei Kinsta.
+Der Befehl liest nur. Er verschickt nichts, ruft `wp_mail` nicht auf und schreibt selbst nichts in die Datenbank. Wie bei jedem Aufruf von WordPress plant `relay` dabei ohne Token die Anmeldung per WP-Cron ein. Server, Benutzernamen und Passwörter der SMTP-Verbindungen, API-Schlüssel und den Login-Pfad gibt er nie aus, auch nicht mit `--debug`. Er läuft auch, wenn Module über `bw_protect_disabled_modules` abgeschaltet sind, und erfüllt die Zeichenregeln von WP-CLI bei Kinsta.
 
 ## Schalter pro Site
 
@@ -254,10 +266,10 @@ Der Befehl liest nur. Er verschickt nichts, ruft `wp_mail` nicht auf und schreib
 | `wp option delete bw_protect_password_start` | Frist des Moduls `password` neu starten |
 | `wp option update bw_protect_notify_email name@example.ch` | Empfänger der Meldung des Moduls `notify` statt der Administrator-Adresse, mehrere mit Komma getrennt. Der Hinweis von WordPress an die Administrator-Adresse bleibt dann bestehen. Wegen des Zeichens `@` nicht über WP-CLI bei Kinsta |
 | `wp user meta delete 12 bw_protect_password_weak` | Vermerk «Passwort erfüllt die Regeln nicht» eines Kontos löschen (hier Konto 12). Die nächste Anmeldung bewertet neu |
-| `wp option update bw_protect_disabled_modules twofa` | Ein Modul auf dieser Site abschalten (`login`, `path`, `mail`, `relay`, `uploads`, `rest`, `twofa`, `access`, `password`, `notify`). Ersetzt eine vorhandene Liste. Alle wieder einschalten: `wp option delete bw_protect_disabled_modules` |
+| `wp option update bw_protect_disabled_modules twofa` | Ein Modul auf dieser Site abschalten (`login`, `path`, `mail`, `relay`, `uploads`, `rest`, `twofa`, `access`, `password`, `notify`, `update`). Ersetzt eine vorhandene Liste. Alle wieder einschalten: `wp option delete bw_protect_disabled_modules` |
 | `wp option update bw_protect_disabled_modules 'access password'` | Mehrere Module abschalten, als einfache Liste mit Leerzeichen. Funktioniert auch über WP-CLI bei Kinsta |
 | `wp option update bw_protect_disabled_modules '["uploads","twofa"]' --format=json` | Dasselbe als JSON-Liste. Wegen der Zeichen `[ " ,` nicht über WP-CLI bei Kinsta |
-| `wp config set BW_PROTECT_RELAY <token> --type=constant` | Ersatzweg für Login-Mails einschalten (Modul `relay`). Token pro Domain, siehe «Ersatzweg für Login-Mails». Ausschalten: `wp config delete BW_PROTECT_RELAY` |
+| `wp bw-protect relay-enroll` | Website sofort bei der Vermittlungsstelle anmelden (Modul `relay`), sonst geschieht das per WP-Cron. `--neu` ersetzt ein gespeichertes Token. Ausschalten: `wp option update bw_protect_disabled_modules relay` |
 | `wp config set BW_PROTECT_RELAY_ALWAYS true --raw --type=constant` | Login-Mails auch mit eigenem SMTP zuerst über die Vermittlungsstelle. Zurück: `wp config delete BW_PROTECT_RELAY_ALWAYS` |
 | `wp plugin deactivate beyondweb-protect` | Alles aus, Login sieht wieder aus wie WordPress-Standard |
 

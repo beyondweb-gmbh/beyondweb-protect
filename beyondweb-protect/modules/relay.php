@@ -18,11 +18,24 @@
  * - Mit BW_PROTECT_RELAY_ALWAYS = true gehen Login-Mails auch bei eigenem SMTP zuerst ueber die
  *   Vermittlungsstelle (z. B. wenn Microsoft 365 die Mails des Kunden-SMTP zurueckhaelt).
  *
- * Konfiguration nur ueber wp-config.php, nie ueber die Datenbank:
- * - BW_PROTECT_RELAY         Token dieser Website (43 Zeichen, A-Z a-z 0-9 - _). Ohne Token tut das
- *                            Modul nichts. Das Token gilt nur fuer die eigene Domain.
- * - BW_PROTECT_RELAY_ALWAYS  true: Login-Mails immer zuerst ueber die Vermittlungsstelle (optional).
- * - BW_PROTECT_RELAY_URL     Andere Adresse der Vermittlungsstelle, nur https (optional).
+ * Anmeldung (ohne Schluessel pro Website):
+ * - Die Website meldet sich selbst bei der Vermittlungsstelle an, im Hintergrund per WP-Cron, nur
+ *   in der Produktivumgebung (wp_get_environment_type() = production). Sie schickt ihre Domain,
+ *   ihre Adresse von admin-ajax.php und einen Zufallswert, den sie sich fuer 5 Minuten merkt.
+ * - Die Vermittlungsstelle prueft die Domain gegen die Liste der von Beyondweb betreuten Websites
+ *   und schickt das Token der Domain an admin-ajax.php dieser Domain zurueck, zusammen mit dem
+ *   Zufallswert. Nur wenn dieser passt, speichert die Website das Token (Option
+ *   bw_protect_relay_token). Das Token geht so nur an die Domain selbst, nie an den Absender
+ *   der Anfrage.
+ * - Scheitert die Anmeldung, folgt der naechste Versuch nach 1, 2, 4 ... hoechstens 24 Stunden.
+ *   Lehnt die Vermittlungsstelle das Token spaeter ab (z. B. nach neuem Master-Geheimnis), loescht
+ *   die Website es und meldet sich neu an.
+ *
+ * Optionale Konstanten in wp-config.php:
+ * - BW_PROTECT_RELAY_ALWAYS  true: Login-Mails immer zuerst ueber die Vermittlungsstelle.
+ * - BW_PROTECT_RELAY_URL     Andere Adresse der Vermittlungsstelle, nur https (Tests). Die Adresse
+ *                            der Anmeldung leitet sich daraus ab (.../protect-enroll).
+ * Die Konstante BW_PROTECT_RELAY aus Version 1.1.0 wird nicht mehr verwendet.
  *
  * Token und Inhalt der Mails erscheinen nie in Log oder Ausgabe.
  */
@@ -43,20 +56,28 @@ function bw_protect_relay_url() {
 }
 
 /**
- * Token aus BW_PROTECT_RELAY. Nur im Speicher, nie ausgeben oder protokollieren.
+ * Adresse fuer die Anmeldung der Website, abgeleitet aus der Adresse der Vermittlungsstelle.
+ * '' wenn keine gueltige Adresse vorliegt.
+ */
+function bw_protect_relay_enroll_url() {
+	$url = bw_protect_relay_url();
+	if ( '' === $url || ! preg_match( '#/protect-login-mail$#', $url ) ) {
+		return '';
+	}
+	return (string) preg_replace( '#/protect-login-mail$#', '/protect-enroll', $url );
+}
+
+/**
+ * Token dieser Website aus der Anmeldung. Nur im Speicher, nie ausgeben oder protokollieren.
  *
  * @return array 'status' (ok, missing, invalid, settings), bei ok zusaetzlich 'token'.
  */
 function bw_protect_relay_credentials() {
-	if ( ! defined( 'BW_PROTECT_RELAY' ) ) {
+	$raw = get_option( 'bw_protect_relay_token', '' );
+	if ( ! is_string( $raw ) || '' === $raw ) {
 		return array( 'status' => 'missing' );
 	}
-	$raw = BW_PROTECT_RELAY;
-	if ( ! is_string( $raw ) || '' === trim( $raw ) ) {
-		return array( 'status' => 'missing' );
-	}
-	$raw = trim( $raw );
-	if ( ! preg_match( '/^[A-Za-z0-9_-]{32,128}$/', $raw ) ) {
+	if ( ! preg_match( '/^[A-Za-z0-9_-]{43}$/', $raw ) ) {
 		return array( 'status' => 'invalid' );
 	}
 	if ( '' === bw_protect_relay_url() ) {
@@ -188,19 +209,23 @@ function bw_protect_relay_paused_until() {
 /**
  * Stand des Moduls fuer «wp bw-protect mail-status». Gibt nie das Token aus.
  *
- * @return array 'active' (bool), 'reason' (leer oder Grund fuer «aus»), 'mode', 'smtp', 'paused_until'.
+ * @return array 'active' (bool), 'reason' (leer oder Grund fuer «aus»), 'mode', 'smtp', 'paused_until',
+ *               'next_enroll' (Unix-Zeit des naechsten Anmeldeversuchs oder 0), 'legacy' (alte Konstante gesetzt).
  */
 function bw_protect_relay_status() {
 	$creds = bw_protect_relay_credentials();
+	$next  = wp_next_scheduled( 'bw_protect_relay_enroll' );
 	$state = array(
 		'active'       => false,
 		'reason'       => '',
 		'mode'         => '',
 		'smtp'         => '',
 		'paused_until' => 0,
+		'next_enroll'  => $next ? (int) $next : 0,
+		'legacy'       => defined( 'BW_PROTECT_RELAY' ),
 	);
 	if ( 'missing' === $creds['status'] ) {
-		$state['reason'] = 'kein Token';
+		$state['reason'] = 'production' === wp_get_environment_type() ? 'noch nicht angemeldet' : 'keine Produktivumgebung, keine Anmeldung';
 	} elseif ( 'settings' === $creds['status'] ) {
 		$state['reason'] = 'BW_PROTECT_RELAY_URL ungültig';
 	} elseif ( 'ok' !== $creds['status'] ) {
@@ -334,6 +359,10 @@ function bw_protect_relay_send( array $payload, array $atts, $live = true ) {
 	if ( 0 === $code || $code >= 500 || in_array( $code, array( 401, 403, 404 ), true ) ) {
 		$failed = true;
 	}
+	// Token nicht mehr gueltig (z. B. neues Master-Geheimnis): verwerfen, die Website meldet sich neu an.
+	if ( 401 === $code && is_array( $data ) && isset( $data['error'] ) && 'token' === $data['error'] ) {
+		delete_option( 'bw_protect_relay_token' );
+	}
 	if ( $live && $failed ) {
 		set_transient( 'bw_protect_relay_pause', time() + 5 * MINUTE_IN_SECONDS, 5 * MINUTE_IN_SECONDS );
 	}
@@ -430,3 +459,137 @@ function bw_protect_relay_failed( $error ) {
 	}
 	return $error;
 }
+
+/**
+ * Zufallswert in base64url (43 Zeichen bei 32 Byte).
+ */
+function bw_protect_relay_random() {
+	return rtrim( strtr( base64_encode( random_bytes( 32 ) ), '+/', '-_' ), '=' );
+}
+
+/**
+ * Bei der Vermittlungsstelle anmelden. Das Token kommt nicht in der Antwort, sondern per Rueckruf an
+ * admin-ajax.php dieser Domain (bw_protect_relay_receive).
+ *
+ * @return true|string true, wenn das Token jetzt gespeichert ist, sonst ein Grund ohne Geheimnisse.
+ */
+function bw_protect_relay_enroll() {
+	if ( 'production' !== wp_get_environment_type() ) {
+		return 'keine Produktivumgebung';
+	}
+	$url = bw_protect_relay_enroll_url();
+	if ( '' === $url ) {
+		return 'Konfiguration';
+	}
+
+	$nonce = bw_protect_relay_random();
+	set_transient( 'bw_protect_relay_enroll', hash( 'sha256', $nonce ), 5 * MINUTE_IN_SECONDS );
+
+	$response = wp_remote_post(
+		$url,
+		array(
+			'timeout'     => 20,
+			'redirection' => 0,
+			'httpversion' => '1.1',
+			'user-agent'  => 'Beyondweb-Protect/' . ( defined( 'BW_PROTECT_VERSION' ) ? BW_PROTECT_VERSION : '1' ),
+			'headers'     => array(
+				'Content-Type' => 'application/json',
+				'Accept'       => 'application/json',
+			),
+			'body'        => wp_json_encode(
+				array(
+					'site'     => bw_protect_relay_site(),
+					'callback' => admin_url( 'admin-ajax.php' ),
+					'nonce'    => $nonce,
+				)
+			),
+		)
+	);
+	delete_transient( 'bw_protect_relay_enroll' );
+
+	$code = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
+	$data = is_wp_error( $response ) ? null : json_decode( (string) wp_remote_retrieve_body( $response ), true );
+
+	// Den Rueckruf hat ein anderer PHP-Prozess gespeichert: Zwischenspeicher dieser Anfrage verwerfen.
+	wp_cache_delete( 'alloptions', 'options' );
+	wp_cache_delete( 'notoptions', 'options' );
+	wp_cache_delete( 'bw_protect_relay_token', 'options' );
+	$stored = 'ok' === bw_protect_relay_credentials()['status'];
+
+	if ( 200 === $code && is_array( $data ) && isset( $data['ok'] ) && true === $data['ok'] && $stored ) {
+		delete_transient( 'bw_protect_relay_pause' );
+		return true;
+	}
+	if ( 0 === $code ) {
+		return is_wp_error( $response ) ? 'keine Verbindung (' . $response->get_error_code() . ')' : 'keine Verbindung';
+	}
+	$reason = 'Antwort ' . $code;
+	if ( is_array( $data ) && isset( $data['error'] ) && is_string( $data['error'] ) && preg_match( '/^[a-z_]{1,40}$/', $data['error'] ) ) {
+		$reason .= ' ' . $data['error'];
+	} elseif ( 200 === $code ) {
+		$reason .= ', Token nicht gespeichert';
+	}
+	return $reason;
+}
+
+/**
+ * Rueckruf der Vermittlungsstelle mit dem Token (admin-ajax.php, auch ohne Anmeldung). Speichert das
+ * Token nur, wenn der Zufallswert zur laufenden Anmeldung dieser Website passt.
+ */
+function bw_protect_relay_receive() {
+	// phpcs:disable WordPress.Security.NonceVerification.Missing -- Pruefung ueber den Zufallswert der Anmeldung.
+	$nonce = isset( $_POST['nonce'] ) && is_string( $_POST['nonce'] ) ? wp_unslash( $_POST['nonce'] ) : '';
+	$token = isset( $_POST['token'] ) && is_string( $_POST['token'] ) ? wp_unslash( $_POST['token'] ) : '';
+	// phpcs:enable
+	$expected = get_transient( 'bw_protect_relay_enroll' );
+
+	if ( ! preg_match( '/^[A-Za-z0-9_-]{43}$/', $nonce ) || ! preg_match( '/^[A-Za-z0-9_-]{43}$/', $token )
+		|| ! is_string( $expected ) || ! hash_equals( $expected, hash( 'sha256', $nonce ) ) ) {
+		wp_send_json( array( 'ok' => false ), 403 );
+	}
+	delete_transient( 'bw_protect_relay_enroll' );
+	update_option( 'bw_protect_relay_token', $token, true );
+	wp_send_json( array( 'ok' => true ), 200 );
+}
+add_action( 'wp_ajax_nopriv_bw_protect_relay_token', bw_protect_guard( 'bw_protect_relay_receive' ) );
+add_action( 'wp_ajax_bw_protect_relay_token', bw_protect_guard( 'bw_protect_relay_receive' ) );
+
+/**
+ * Anmeldung im Hintergrund einplanen, solange kein Token gespeichert ist. Prueft zuerst den
+ * geplanten Termin (ohne Datenbankabfrage), damit normale Seitenaufrufe nichts kosten.
+ */
+function bw_protect_relay_schedule() {
+	if ( wp_next_scheduled( 'bw_protect_relay_enroll' ) || 'production' !== wp_get_environment_type() ) {
+		return;
+	}
+	$status = bw_protect_relay_credentials()['status'];
+	if ( 'missing' !== $status && 'invalid' !== $status ) {
+		return;
+	}
+	wp_schedule_single_event( time() + MINUTE_IN_SECONDS, 'bw_protect_relay_enroll' );
+}
+add_action( 'init', bw_protect_guard( 'bw_protect_relay_schedule' ), 20 );
+
+/**
+ * Geplante Anmeldung. Nach einem Fehler naechster Versuch nach 1, 2, 4 ... hoechstens 24 Stunden.
+ */
+function bw_protect_relay_enroll_cron() {
+	if ( 'ok' === bw_protect_relay_credentials()['status'] ) {
+		delete_option( 'bw_protect_relay_enroll_fails' );
+		return;
+	}
+	$result = bw_protect_relay_enroll();
+	if ( true === $result ) {
+		delete_option( 'bw_protect_relay_enroll_fails' );
+		return;
+	}
+	if ( 'keine Produktivumgebung' === $result ) {
+		return;
+	}
+	$fails = (int) get_option( 'bw_protect_relay_enroll_fails', 0 ) + 1;
+	update_option( 'bw_protect_relay_enroll_fails', $fails, false );
+	$hours = (int) min( 24, pow( 2, min( $fails - 1, 5 ) ) );
+	wp_schedule_single_event( time() + $hours * HOUR_IN_SECONDS, 'bw_protect_relay_enroll' );
+	bw_protect_log( 'Relay: Anmeldung bei der Vermittlungsstelle fehlgeschlagen (' . $result . '), nächster Versuch in ' . $hours . ' h' );
+}
+add_action( 'bw_protect_relay_enroll', bw_protect_guard( 'bw_protect_relay_enroll_cron' ) );

@@ -290,6 +290,8 @@ function bw_protect_cli_relay() {
 			'mode'         => '',
 			'smtp'         => '',
 			'paused_until' => 0,
+			'next_enroll'  => 0,
+			'legacy'       => defined( 'BW_PROTECT_RELAY' ),
 		);
 	}
 	return bw_protect_relay_status();
@@ -299,8 +301,13 @@ function bw_protect_cli_relay() {
  * Zeile «relay» der Textausgabe.
  */
 function bw_protect_cli_relay_line( array $relay ) {
+	$legacy = empty( $relay['legacy'] ) ? '' : '; BW_PROTECT_RELAY in wp-config.php wird nicht mehr verwendet, entfernen mit «wp config delete BW_PROTECT_RELAY»';
 	if ( empty( $relay['active'] ) ) {
-		return 'aus (' . $relay['reason'] . ')';
+		$line = 'aus (' . $relay['reason'];
+		if ( ! empty( $relay['next_enroll'] ) ) {
+			$line .= ', nächster Anmeldeversuch ' . wp_date( 'd.m. H:i', (int) $relay['next_enroll'] );
+		}
+		return $line . ')' . $legacy;
 	}
 	if ( 'immer' === $relay['mode'] ) {
 		$line = 'aktiv, Login-Mails immer über die Vermittlungsstelle';
@@ -312,7 +319,7 @@ function bw_protect_cli_relay_line( array $relay ) {
 	if ( ! empty( $relay['paused_until'] ) ) {
 		$line .= ', nach Fehler pausiert bis ' . wp_date( 'H:i', (int) $relay['paused_until'] );
 	}
-	return $line;
+	return $line . $legacy;
 }
 
 /**
@@ -322,7 +329,7 @@ function bw_protect_cli_mail_status_data() {
 	$smtp = bw_protect_cli_smtp();
 
 	// Nur Module, die sich abschalten lassen. «texts» laedt immer, andere Namen gibt es nicht.
-	$modules  = array( 'login', 'path', 'mail', 'relay', 'uploads', 'rest', 'twofa', 'access', 'password', 'notify' );
+	$modules  = array( 'login', 'path', 'mail', 'relay', 'uploads', 'rest', 'twofa', 'access', 'password', 'notify', 'update' );
 	$disabled = array_values( array_intersect( $modules, array_filter( bw_protect_disabled_modules(), 'is_string' ) ) );
 
 	return array(
@@ -461,3 +468,36 @@ function bw_protect_cli_relay_test( $args ) {
 }
 
 WP_CLI::add_command( 'bw-protect relay-test', 'bw_protect_cli_relay_test' );
+
+/**
+ * Meldet die Website sofort bei der Vermittlungsstelle an, statt auf den Hintergrund-Versuch zu
+ * warten. Verschickt keine Mail. Das Token gibt der Befehl nie aus.
+ *
+ * ## OPTIONS
+ *
+ * [--neu]
+ * : Auch anmelden, wenn schon ein Token gespeichert ist (ersetzt es).
+ *
+ * ## EXAMPLES
+ *
+ *     wp bw-protect relay-enroll
+ */
+function bw_protect_cli_relay_enroll( $args, $assoc_args ) {
+	if ( ! function_exists( 'bw_protect_relay_enroll' ) ) {
+		WP_CLI::error( 'Modul relay ist abgeschaltet.' );
+	}
+	if ( 'ok' === bw_protect_relay_credentials()['status'] && empty( $assoc_args['neu'] ) ) {
+		WP_CLI::success( 'Schon angemeldet. Mit --neu erneut anmelden.' );
+		return;
+	}
+	$result = bw_protect_relay_enroll();
+	if ( true === $result ) {
+		delete_option( 'bw_protect_relay_enroll_fails' );
+		wp_clear_scheduled_hook( 'bw_protect_relay_enroll' );
+		WP_CLI::success( 'Angemeldet für ' . bw_protect_relay_site() . ', Token gespeichert.' );
+		return;
+	}
+	WP_CLI::error( 'Anmeldung fehlgeschlagen (' . $result . ').' );
+}
+
+WP_CLI::add_command( 'bw-protect relay-enroll', 'bw_protect_cli_relay_enroll' );
