@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+- Kleine Version, um das Selbst-Update aus 1.2.0 einmal im Betrieb zu prüfen (erst auf beyondweb.ch, danach auf weiteren Websites mit 1.2.0).
+- Modul `update`: Version, Prüfsumme und PHP-/WordPress-Version in `update.json` sowie die Adresse der ZIP gelten nur noch ohne Zeilenumbruch am Ende. Bisher hätte `"1.2.1\n"` als Version gegolten und eine ungültige Adresse ergeben. Gefunden bei der unabhängigen Prüfung von 1.2.0.
+- Modul `relay`: Token und Zufallswert der Anmeldung werden genauso streng geprüft (kein Zeilenumbruch am Ende).
+- Sonst keine Änderungen. Wer 1.2.0 hat, bekommt 1.2.1 als normales Plugin-Update angeboten.
+
 ## 1.2.0
 - Neues Modul `update`: WordPress findet neue Versionen von Beyondweb Protect selbst. Das Modul liest bei der Update-Prüfung von WordPress die Datei `update.json` aus dem neuesten Release auf GitHub. Updates erscheinen danach wie bei anderen Plugins im Backend, in MyKinsta und bei `wp plugin update`, auch für mehrere Websites auf einmal.
 - Die Adresse der ZIP setzt das Modul aus der Version selbst zusammen, immer im Release dieses Repositorys. Vor dem Einspielen der neuesten Version prüft es die SHA-256-Prüfsumme aus `update.json` und bricht bei einer Abweichung ab.

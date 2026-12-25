@@ -55,8 +55,8 @@ function bw_protect_update_parse( $body ) {
 		return isset( $data[ $key ] ) && is_string( $data[ $key ] ) && preg_match( $pattern, $data[ $key ] ) ? $data[ $key ] : '';
 	};
 
-	$version = $text( 'version', '/^\d{1,3}\.\d{1,3}\.\d{1,3}$/' );
-	$sha256  = strtolower( $text( 'sha256', '/^[A-Fa-f0-9]{64}$/' ) );
+	$version = $text( 'version', '/^\d{1,3}\.\d{1,3}\.\d{1,3}\z/' );
+	$sha256  = strtolower( $text( 'sha256', '/^[A-Fa-f0-9]{64}\z/' ) );
 	if ( '' === $version || '' === $sha256 ) {
 		return null;
 	}
@@ -64,8 +64,8 @@ function bw_protect_update_parse( $body ) {
 		'version'      => $version,
 		'sha256'       => $sha256,
 		'auto'         => isset( $data['auto'] ) && true === $data['auto'],
-		'requires'     => $text( 'requires', '/^\d{1,2}\.\d{1,2}(\.\d{1,2})?$/' ),
-		'requires_php' => $text( 'requires_php', '/^\d{1,2}\.\d{1,2}(\.\d{1,2})?$/' ),
+		'requires'     => $text( 'requires', '/^\d{1,2}\.\d{1,2}(\.\d{1,2})?\z/' ),
+		'requires_php' => $text( 'requires_php', '/^\d{1,2}\.\d{1,2}(\.\d{1,2})?\z/' ),
 	);
 }
 
@@ -146,7 +146,7 @@ add_filter(
 	bw_protect_guard(
 		static function ( $reply, $package ) {
 			if ( false !== $reply || ! is_string( $package )
-				|| ! preg_match( '#^https://github\.com/beyondweb-gmbh/beyondweb-protect/releases/download/v(\d{1,3}\.\d{1,3}\.\d{1,3})/beyondweb-protect-\1\.zip$#', $package, $match ) ) {
+				|| ! preg_match( '#^https://github\.com/beyondweb-gmbh/beyondweb-protect/releases/download/v(\d{1,3}\.\d{1,3}\.\d{1,3})/beyondweb-protect-\1\.zip\z#', $package, $match ) ) {
 				return $reply;
 			}
 			$info = bw_protect_update_info();

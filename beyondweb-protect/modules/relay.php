@@ -77,7 +77,7 @@ function bw_protect_relay_credentials() {
 	if ( ! is_string( $raw ) || '' === $raw ) {
 		return array( 'status' => 'missing' );
 	}
-	if ( ! preg_match( '/^[A-Za-z0-9_-]{43}$/', $raw ) ) {
+	if ( ! preg_match( '/^[A-Za-z0-9_-]{43}\z/', $raw ) ) {
 		return array( 'status' => 'invalid' );
 	}
 	if ( '' === bw_protect_relay_url() ) {
@@ -543,7 +543,7 @@ function bw_protect_relay_receive() {
 	// phpcs:enable
 	$expected = get_transient( 'bw_protect_relay_enroll' );
 
-	if ( ! preg_match( '/^[A-Za-z0-9_-]{43}$/', $nonce ) || ! preg_match( '/^[A-Za-z0-9_-]{43}$/', $token )
+	if ( ! preg_match( '/^[A-Za-z0-9_-]{43}\z/', $nonce ) || ! preg_match( '/^[A-Za-z0-9_-]{43}\z/', $token )
 		|| ! is_string( $expected ) || ! hash_equals( $expected, hash( 'sha256', $nonce ) ) ) {
 		wp_send_json( array( 'ok' => false ), 403 );
 	}
